@@ -1,0 +1,7 @@
+.DS_Store
+.vercel/
+.env.local
+android-app/build/
+android-app/assets/
+android-app/debug.keystore
+vercel-deploy/

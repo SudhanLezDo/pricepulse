@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#090A0F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>PricePulse — Smart Price Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <div class="progressive-blur-top" aria-hidden="true"></div>
+    <div class="progressive-blur-bottom" aria-hidden="true"></div>
+
+    <!-- Top App Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 17l6-6 4 4 8-8" />
+            <path d="M17 7h4v4" />
+          </svg>
+        </div>
+        <h1 class="brand-title">PricePulse</h1>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="app-main" id="appMain">
+      <!-- WATCHLIST VIEW -->
+      <section class="view active" id="view-watchlist" aria-label="Watchlist">
+        <!-- Summary Hero Card -->
+        <div class="summary-card">
+          <div class="summary-stat">
+            <span class="summary-label">Tracking</span>
+            <strong class="summary-value" id="statTracking">0</strong>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-stat">
+            <span class="summary-label">Price Drops</span>
+            <strong class="summary-value text-emerald" id="statDrops">0</strong>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-stat">
+            <span class="summary-label">Best Drop</span>
+            <strong class="summary-value text-accent" id="statBestDrop">0%</strong>
+          </div>
+        </div>
+
+        <!-- Quick URL Bar -->
+        <div class="quick-paste-bar" id="quickPasteTrigger" role="button" tabindex="0">
+          <svg class="quick-paste-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span class="quick-paste-placeholder">Paste Amazon, Flipkart, or any product link…</span>
+          <span class="quick-paste-pill">+ Track</span>
+        </div>
+
+        <!-- Filter & View Toolbar -->
+        <div class="toolbar-row">
+          <div class="filter-strip" id="filterStrip" role="tablist">
+            <button class="chip active" data-filter="all">All</button>
+            <button class="chip" data-filter="dropped">Dropped</button>
+            <button class="chip" data-filter="amazon">Amazon</button>
+            <button class="chip" data-filter="flipkart">Flipkart</button>
+            <button class="chip" data-filter="other">Other</button>
+          </div>
+
+          <div class="view-switcher" id="viewSwitcher" role="group" aria-label="Layout view">
+            <button type="button" class="view-btn active" data-view="list" title="List view" aria-label="List view">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01" />
+              </svg>
+            </button>
+            <button type="button" class="view-btn" data-view="grid" title="Grid view" aria-label="Grid view">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+            </button>
+            <button type="button" class="view-btn" data-view="compact" title="Compact view" aria-label="Compact view">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Product Cards List -->
+        <div class="product-list view-list" id="productList"></div>
+      </section>
+
+      <!-- ALERTS VIEW -->
+      <section class="view" id="view-alerts" aria-label="Alerts">
+        <div class="permission-banner" id="permissionBanner">
+          <div class="permission-banner-text">
+            <strong>Enable Push Notifications</strong>
+            <p>Get instant OS alerts the moment a tracked product drops below your target price.</p>
+          </div>
+          <button class="btn btn-primary btn-sm" id="enableNotifBtn">Enable</button>
+        </div>
+
+        <div class="section-header">
+          <h2 class="section-title">Price Drop Alerts</h2>
+          <div class="section-actions">
+            <button class="text-btn" id="markReadBtn">Mark read</button>
+            <button class="text-btn text-danger" id="clearAlertsBtn">Clear all</button>
+          </div>
+        </div>
+
+        <div class="alert-list" id="alertList"></div>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section class="view" id="view-settings" aria-label="Settings">
+        <h2 class="section-title mb-12">Profile</h2>
+        <div class="settings-group mb-12">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title" id="profileNameDisplay">Guest Profile</span>
+              <span class="setting-desc" id="profilePhoneDisplay">Sign in with your mobile number (no OTP)</span>
+            </div>
+            <button class="btn btn-primary btn-sm" id="openProfileBtn">Sign In</button>
+          </div>
+        </div>
+
+        <h2 class="section-title mb-12 mt-20">Preferences</h2>
+
+        <div class="settings-group">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Appearance</span>
+              <span class="setting-desc">Follow phone theme, Dark, or Light</span>
+            </div>
+            <div class="m3-select" data-select="theme" id="themeDropdown">
+              <button type="button" class="m3-select-btn" aria-haspopup="listbox" aria-expanded="false">
+                <span class="m3-select-label">System</span>
+                <svg class="m3-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div class="m3-menu hidden" role="listbox">
+                <button type="button" class="m3-menu-item active" data-value="system">System</button>
+                <button type="button" class="m3-menu-item" data-value="dark">Dark</button>
+                <button type="button" class="m3-menu-item" data-value="light">Light</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Currency</span>
+              <span class="setting-desc">Display symbol for tracked prices</span>
+            </div>
+            <div class="m3-select" data-select="currency" id="currencyDropdown">
+              <button type="button" class="m3-select-btn" aria-haspopup="listbox" aria-expanded="false">
+                <span class="m3-select-label">₹ INR</span>
+                <svg class="m3-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div class="m3-menu hidden" role="listbox">
+                <button type="button" class="m3-menu-item active" data-value="₹">₹ INR</button>
+                <button type="button" class="m3-menu-item" data-value="$">$ USD</button>
+                <button type="button" class="m3-menu-item" data-value="€">€ EUR</button>
+                <button type="button" class="m3-menu-item" data-value="£">£ GBP</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Default Check Frequency</span>
+              <span class="setting-desc">How often new products are checked</span>
+            </div>
+            <div class="m3-select" data-select="defaultFreq" id="defaultFreqDropdown">
+              <button type="button" class="m3-select-btn" aria-haspopup="listbox" aria-expanded="false">
+                <span class="m3-select-label">Daily</span>
+                <svg class="m3-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+              </button>
+              <div class="m3-menu hidden" role="listbox">
+                <button type="button" class="m3-menu-item active" data-value="1">Daily</button>
+                <button type="button" class="m3-menu-item" data-value="3">Once in 3 days</button>
+                <button type="button" class="m3-menu-item" data-value="7">Once in a week</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">App Updates</span>
+              <span class="setting-desc" id="appVersionLabel">Version 1.0.0</span>
+            </div>
+            <button class="btn btn-secondary btn-sm" id="checkUpdateBtn">Check Now</button>
+          </div>
+        </div>
+
+        <h2 class="section-title mb-12 mt-20">Notification Rules</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Price Drop</span>
+              <span class="setting-desc">Notify when prices fall</span>
+            </div>
+            <label class="m3-switch">
+              <input type="checkbox" id="ruleDropToggle" checked />
+              <span class="m3-switch-track"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Price Increase</span>
+              <span class="setting-desc">Notify when price goes up</span>
+            </div>
+            <label class="m3-switch">
+              <input type="checkbox" id="ruleIncreaseToggle" />
+              <span class="m3-switch-track"></span>
+            </label>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Significant Change (&gt;5%)</span>
+              <span class="setting-desc">Alert for jumps or drops over 5%</span>
+            </div>
+            <label class="m3-switch">
+              <input type="checkbox" id="ruleSignificantToggle" />
+              <span class="m3-switch-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <h2 class="section-title mb-12 mt-20">Backup</h2>
+        <div class="settings-group">
+          <div class="setting-row">
+            <div class="setting-info">
+              <span class="setting-title">Export / Import Watchlist</span>
+              <span class="setting-desc">Save or restore your products as JSON</span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-secondary btn-sm" id="exportDataBtn">Export</button>
+              <button class="btn btn-secondary btn-sm" id="importDataBtn">Import</button>
+              <input type="file" id="importFileInput" accept=".json,application/json" class="hidden" />
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Material 3 Expressive Floating Toolbar + Detached FAB -->
+    <div class="bottom-dock-wrap">
+      <nav class="bottom-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-tab="watchlist">
+          <div class="nav-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="2" />
+              <rect x="14" y="3" width="7" height="7" rx="2" />
+              <rect x="3" y="14" width="7" height="7" rx="2" />
+              <rect x="14" y="14" width="7" height="7" rx="2" />
+            </svg>
+          </div>
+          <span>Watchlist</span>
+        </button>
+
+        <button class="nav-item" data-tab="alerts">
+          <div class="nav-pill">
+            <div class="nav-icon-wrap">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              <span class="nav-badge hidden" id="navAlertBadge">0</span>
+            </div>
+          </div>
+          <span>Alerts</span>
+        </button>
+
+        <button class="nav-item" data-tab="settings">
+          <div class="nav-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+          </div>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <button class="nav-fab" id="openAddSheetBtn" aria-label="Track new product">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ADD / EDIT PRODUCT BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="addSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="addSheetTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="addSheetTitle">Track a Product</h2>
+        <button class="icon-btn-sm" id="closeAddSheetBtn" aria-label="Close">✕</button>
+      </div>
+
+      <form id="addProductForm" class="sheet-body">
+        <input type="hidden" id="editProductId" value="" />
+
+        <div class="form-group">
+          <label for="productUrl">Product Link</label>
+          <div class="input-with-action">
+            <input type="url" id="productUrl" class="input-field" placeholder="https://www.amazon.in/dp/..." required />
+            <button type="button" class="paste-btn" id="pasteUrlBtn">Paste</button>
+          </div>
+          <div class="detected-store hidden" id="detectedStoreBadge">
+            <span class="store-dot"></span>
+            <span id="detectedStoreName">Amazon</span>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Check Frequency</label>
+          <div class="freq-grid" id="freqGrid">
+            <button type="button" class="freq-option active" data-days="1">
+              <strong>Daily</strong>
+              <span>Every day</span>
+            </button>
+            <button type="button" class="freq-option" data-days="3">
+              <strong>Every 3 days</strong>
+              <span>Once in 3 days</span>
+            </button>
+            <button type="button" class="freq-option" data-days="7">
+              <strong>Weekly</strong>
+              <span>Once in a week</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="submitProductBtn">
+          Start Tracking
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- PRODUCT DETAIL BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="detailSheetBackdrop">
+    <div class="bottom-sheet bottom-sheet-tall" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <div class="detail-store-pill" id="detailStorePill">Amazon</div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="icon-btn-sm" id="detailActionsMenuBtn" aria-label="Product actions">⋮</button>
+          <button class="icon-btn-sm" id="closeDetailSheetBtn" aria-label="Close">✕</button>
+        </div>
+      </div>
+
+      <div class="sheet-body" id="detailBody">
+        <h2 class="detail-title" id="detailTitle">Product Name</h2>
+        <a href="#" target="_blank" rel="noopener noreferrer" class="detail-link" id="detailUrlLink">
+          Open on store ↗
+        </a>
+
+        <div class="detail-price-hero">
+          <div>
+            <span class="muted-label">Current Price</span>
+            <div class="detail-price-row">
+              <strong class="detail-current-price" id="detailCurrentPrice">₹0</strong>
+              <span class="delta-badge" id="detailDeltaBadge">0%</span>
+            </div>
+            <div class="muted-label mt-8" id="detailBaseCompare" style="margin-top:4px;"></div>
+          </div>
+        </div>
+
+        <div class="chart-range-tabs" id="chartRangeTabs">
+          <button type="button" class="range-tab" data-range="1D">1D</button>
+          <button type="button" class="range-tab" data-range="1W">1W</button>
+          <button type="button" class="range-tab active" data-range="1M">1M</button>
+          <button type="button" class="range-tab" data-range="1Y">1Y</button>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <span class="chart-title">Price History</span>
+            <div class="chart-stats" id="detailChartStats">Low: ₹0 • High: ₹0</div>
+          </div>
+          <div class="chart-wrap" id="detailChartWrap"></div>
+        </div>
+
+        <div class="detail-meta-grid">
+          <div class="meta-box">
+            <span class="muted-label">Lowest</span>
+            <strong class="text-emerald" id="detailLowest">₹0</strong>
+          </div>
+          <div class="meta-box">
+            <span class="muted-label">Highest</span>
+            <strong id="detailHighest">₹0</strong>
+          </div>
+          <div class="meta-box">
+            <span class="muted-label">Checks</span>
+            <strong id="detailChecksCount">0</strong>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="detailNoteInput">Deal Note</label>
+          <input type="text" id="detailNoteInput" class="input-field" placeholder="e.g. Wait for ₹5,000 or HDFC 10% off" />
+        </div>
+
+        <div class="watch-log-card">
+          <div class="chart-header">
+            <span class="chart-title">Watch Log</span>
+            <span class="muted-label" id="detailNextCheck">In 24h</span>
+          </div>
+          <div class="watch-log-list" id="detailWatchLog"></div>
+        </div>
+
+        <button class="btn btn-primary btn-block mt-8" id="detailCheckNowBtn">Check Price Now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRODUCT ACTIONS BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="actionsSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="actionsSheetTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="actionsSheetTitle">Product Actions</h2>
+        <button class="icon-btn-sm" id="closeActionsSheetBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body action-menu-list">
+        <button type="button" class="action-menu-item primary" id="actCheckNow"><span>↻ Check Price Now</span><span>›</span></button>
+        <button type="button" class="action-menu-item" id="actOpenLink"><span>↗ Open Link</span><span>›</span></button>
+        <button type="button" class="action-menu-item" id="actShare"><span>⤴ Share</span><span>›</span></button>
+        <button type="button" class="action-menu-item" id="actEdit"><span>✎ Edit Schedule</span><span>›</span></button>
+        <button type="button" class="action-menu-item" id="actTags"><span>🏷 Tags</span><span>›</span></button>
+        <button type="button" class="action-menu-item" id="actPin"><span id="actPinLabel">📌 Pin to Top</span><span>›</span></button>
+        <button type="button" class="action-menu-item" id="actPause"><span id="actPauseLabel">⏸ Pause Tracking</span><span>›</span></button>
+        <button type="button" class="action-menu-item danger" id="actDelete"><span>🗑 Delete</span><span>›</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAG MANAGER BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="tagSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="tagSheetTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="tagSheetTitle">Manage Tags</h2>
+        <button class="icon-btn-sm" id="closeTagSheetBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body">
+        <form id="newTagForm" class="input-inline mb-12">
+          <input type="text" id="newTagInput" class="input-field" placeholder="New tag (e.g. Electronics)" required />
+          <button type="submit" class="btn btn-primary btn-sm">Add</button>
+        </form>
+        <div class="tag-chips-wrap" id="tagManagerList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIRM REMOVE BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="confirmSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-body confirm-body">
+        <h2 class="confirm-title" id="confirmTitle">Remove Product?</h2>
+        <p class="confirm-desc" id="confirmDesc">Stop tracking this product and remove it from your watchlist.</p>
+        <div class="detail-actions">
+          <button class="btn btn-secondary" id="confirmCancelBtn">Cancel</button>
+          <button class="btn btn-danger-ghost" id="confirmDeleteBtn">Remove</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROFILE LOGIN BOTTOM SHEET (Mobile Number, No OTP) -->
+  <div class="sheet-backdrop hidden" id="profileSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="profileSheetTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="profileSheetTitle">Your Profile</h2>
+        <button class="icon-btn-sm" id="closeProfileSheetBtn" aria-label="Close">✕</button>
+      </div>
+      <form id="profileForm" class="sheet-body">
+        <div class="form-group">
+          <label for="profilePhoneInput">Mobile Number</label>
+          <input type="tel" id="profilePhoneInput" class="input-field" placeholder="+91 98765 43210" required />
+        </div>
+        <div class="form-group">
+          <label for="profileNameInput">Display Name (Optional)</label>
+          <input type="text" id="profileNameInput" class="input-field" placeholder="e.g. Sudhan" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Save & Continue</button>
+        <button type="button" class="btn btn-danger-ghost btn-block mt-8 hidden" id="logoutProfileBtn">Sign Out to Guest</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- UPDATE AVAILABLE BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="updateSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-body confirm-body">
+        <div class="detail-store-pill" id="updateVersionPill" style="margin: 0 auto 10px; width: fit-content;">New Update</div>
+        <h2 class="confirm-title" id="updateTitle">Update Available</h2>
+        <p class="confirm-desc" id="updateNotes">A newer version of PricePulse is ready.</p>
+        <div class="detail-actions">
+          <button class="btn btn-secondary" id="updateLaterBtn">Later</button>
+          <button class="btn btn-primary" id="updateNowBtn">Update Now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "PricePulse — Smart Price Tracker",
+  "short_name": "PricePulse",
+  "description": "Track product prices across Amazon, Flipkart, and any e-commerce store with instant price-drop alerts.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#090A0F",
+  "theme_color": "#090A0F",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

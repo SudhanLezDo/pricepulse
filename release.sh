@@ -54,9 +54,9 @@ ruby -e '
 mkdir -p "$DEPLOY_DIR/api"
 cp "$ROOT_DIR/index.html" "$ROOT_DIR/styles.css" "$ROOT_DIR/app.js" \
    "$ROOT_DIR/manifest.json" "$ROOT_DIR/sw.js" "$ROOT_DIR/icon.svg" \
-   "$ROOT_DIR/package.json" "$ROOT_DIR/vercel.json" "$ROOT_DIR/version.json" \
+   "$ROOT_DIR/package.json" "$ROOT_DIR/package-lock.json" "$ROOT_DIR/vercel.json" "$ROOT_DIR/version.json" \
    "$ROOT_DIR/android-app/PricePulse.apk" "$DEPLOY_DIR/"
-cp "$ROOT_DIR/api/price.js" "$DEPLOY_DIR/api/"
+cp "$ROOT_DIR/api/"*.js "$DEPLOY_DIR/api/"
 
 echo "📦 Synced vercel-deploy/ (v$NEW_NAME)"
 

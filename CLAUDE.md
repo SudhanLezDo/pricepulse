@@ -1,0 +1,25 @@
+# Price Plus (PricePulse) — Project Context & Changelog
+
+## Overview
+- **Current Version:** `v1.0.52` (build `53`)
+- **Live Web / OTA URL:** `https://price-tracker-chi-two.vercel.app`
+- **Purpose:** Personal price tracker web app + signed Android WebView APK (`android-app/PricePulse.apk`).
+
+## Key Files
+- `index.html`, `styles.css`, `app.js`, `sw.js`, `manifest.json`, `version.json` — Root web app assets (synced into `android-app/` and `vercel-deploy/` by `./release.sh`).
+- `api/` — Vercel serverless API endpoints.
+- `android-app/` — Android WebView wrapper (`build-apk.sh`, `AndroidManifest.xml`, `PricePulse.apk`).
+- `release.sh` — Bumps `version.json`, syncs `app.js` / `AndroidManifest.xml` / `sw.js`, builds `PricePulse.apk`, syncs `vercel-deploy/`, and deploys to Vercel (`vercel --prod --yes`).
+
+## Build & Deploy
+- Signing: `android-app/pricepulse-signing.p12` (chmod 600, git-ignored via `*.p12`) + macOS Keychain item "PricePulse signing key"; `android-app/build-apk.sh` reads it with `security find-generic-password` (or `KS_PASS`) and passes it via the environment; the build fails instead of generating a new key. Backup: `~/Documents/Pulse Apps Signing Key Backup/` (certificate SHA-256 0bb9e653…91f4, unchanged).
+- Build & Deploy: `./release.sh "<release notes>"`
+
+## Rules & Constraints
+- Material 3 Expressive floating pill bottom navigation bar with the shared Pulse frosted-bar look (52%/58% surface tint, 24px blur ×1.7 saturation, hairline rim, no shadow) (`bottom-nav`, `56px × 32px` `--primary-container` `.nav-pill` indicator).
+- Supports Dark, Light, and Pure AMOLED themes.
+
+## Recent Changes
+- **v1.0.52 (build 53):** Floating pill bottom nav uses the PulseBrowser frosted-bar recipe: `color-mix(--surface-high 52% dark / 58% light, transparent)`, `backdrop-filter: blur(24px) saturate(170%)`, 0.7px hairline rim (`--frost-rim`), no drop shadow (`styles.css`, end of file). The `+` FAB keeps its primary-container colour.
+- **v1.0.51 (build 52):** Restored Material 3 Expressive floating pill navigation bar.
+- **v1.0.50 (build 51):** Tested liquid-glass nav bar (reverted in v1.0.51).

@@ -126,6 +126,21 @@ public class PricePickerActivity extends Activity {
 
         root.addView(topBar);
 
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int topInset = 0;
+            int bottomInset = 0;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets sys = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+                topInset = sys.top;
+                bottomInset = sys.bottom;
+            } else {
+                topInset = insets.getSystemWindowInsetTop();
+                bottomInset = insets.getSystemWindowInsetBottom();
+            }
+            topBar.setPadding(dp(12), dp(10) + topInset, dp(12), dp(10));
+            return insets;
+        });
+
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setIndeterminate(true);
         progressBar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
@@ -147,7 +162,10 @@ public class PricePickerActivity extends Activity {
                 currentUrl = url;
                 domainSub.setText(url);
                 progressBar.setVisibility(View.GONE);
-                webView.postDelayed(() -> runDomScan(), 900);
+                webView.postDelayed(() -> runDomScan(), 1100);
+                webView.postDelayed(() -> {
+                    if (detectedPrices.isEmpty()) runDomScan();
+                }, 2800);
             }
         });
         webWrap.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -158,6 +176,14 @@ public class PricePickerActivity extends Activity {
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setBackground(roundedBg(Color.parseColor("#1D1D2A"), 24));
         sheet.setPadding(dp(16), dp(14), dp(16), dp(18));
+
+        sheet.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottomInset = android.os.Build.VERSION.SDK_INT >= 30
+                ? insets.getInsets(android.view.WindowInsets.Type.systemBars()).bottom
+                : insets.getSystemWindowInsetBottom();
+            sheet.setPadding(dp(16), dp(14), dp(16), dp(16) + bottomInset);
+            return insets;
+        });
 
         // Segmented Automatic / Manual
         LinearLayout modeRow = new LinearLayout(this);
@@ -247,23 +273,64 @@ public class PricePickerActivity extends Activity {
 
     private void runDomScan() {
         String js = "(function(){" +
-            "var tEl=document.querySelector('#productTitle,#title,h1,.VU-ZEz,.B_NuCI');" +
+            "var tEl=document.querySelector('#productTitle,#title,h1,.VU-ZEz,.B_NuCI,.pdp-title,.pdp-name,[data-testid=\"product-name\"]');" +
             "var title=tEl?tEl.innerText.trim():document.title;" +
             "var img='';" +
-            "var iEl=document.querySelector('#landingImage,#main-image,#imgBlkFront,.a-dynamic-image,.DByuf4,img[src*=\"media-amazon.com/images/I/\"],img[src*=\"flixcart.com/image/\"]');" +
+            "var iEl=document.querySelector('#landingImage,#main-image,#imgBlkFront,.a-dynamic-image,.DByuf4,.image-grid-image,img[src*=\"media-amazon.com/images/I/\"],img[src*=\"flixcart.com/image/\"],img[src*=\"images.meesho.com/\"],img[src*=\"assets.myntassets.com/\"]');" +
             "if(iEl){" +
             "  img=iEl.getAttribute('data-old-hires')||iEl.getAttribute('data-src')||'';" +
             "  if(!img&&iEl.getAttribute('data-a-dynamic-image')){try{var ks=Object.keys(JSON.parse(iEl.getAttribute('data-a-dynamic-image')));if(ks.length)img=ks[0];}catch(e){}}" +
             "  if(!img)img=iEl.src||'';" +
             "}" +
             "if(!img){var og=document.querySelector('meta[property=\"og:image\"]');if(og)img=og.content||'';}" +
-            "var sels=['.a-price .a-offscreen','.a-price-whole','.Nx9bqj','._30jeq3','[itemprop=\"price\"]','.price','.selling-price'];" +
-            "var found=[];" +
-            "sels.forEach(function(s){document.querySelectorAll(s).forEach(function(el){" +
-            "  var txt=(el.innerText||el.getAttribute('content')||'').replace(/[,\\s]/g,'');" +
-            "  var m=txt.match(/\\d+(\\.\\d{1,2})?/);" +
-            "  if(m){var v=parseFloat(m[0]);if(v>10&&found.indexOf(v)===-1)found.push(v);}" +
-            "});});" +
+            "var map={};" +
+            "function addCand(v,score){if(v>10&&v<10000000&&(!map[v]||map[v]<score))map[v]=score;}" +
+            "document.querySelectorAll('script[type=\"application/ld+json\"]').forEach(function(s){" +
+            "  try{var d=JSON.parse(s.textContent||'{}');var arr=Array.isArray(d)?d:(d['@graph']||[d]);" +
+            "    arr.forEach(function(it){if(!it)return;var off=it.offers?(Array.isArray(it.offers)?it.offers[0]:it.offers):null;" +
+            "      if(off){var pv=parseFloat(String(off.price||off.lowPrice||'').replace(/[,\\s]/g,''));if(pv>10)addCand(pv,125);}" +
+            "    });}catch(e){}" +
+            "});" +
+            "var sels=[" +
+            "  {q:'.priceToPay .a-offscreen',w:130},{q:'.priceToPay .a-price-whole',w:125},{q:'.apexPriceToPay .a-offscreen',w:120}," +
+            "  {q:'.pdp-price strong',w:125},{q:'.pdp-discount-container .pdp-price',w:115}," +
+            "  {q:'.Nx9bqj.CxhGGd',w:125},{q:'.Nx9bqj',w:110},{q:'._30jeq3._16Jk6d',w:115},{q:'._30jeq3',w:105}," +
+            "  {q:'[data-testid=\"price\"]',w:115},{q:'h4[class*=\"Price\"]',w:110},{q:'[itemprop=\"price\"]',w:95}," +
+            "  {q:'.a-price:not([data-a-strike=\"true\"]) .a-offscreen',w:85},{q:'.a-price:not([data-a-strike=\"true\"]) .a-price-whole',w:80}" +
+            "];" +
+            "sels.forEach(function(item){" +
+            "  document.querySelectorAll(item.q).forEach(function(el){" +
+            "    if(el.closest('.basisPrice,.a-text-strike,[data-a-strike=\"true\"],s,del,#emi_feature_div,#inemi_feature_div'))return;" +
+            "    var pBox=el.closest('div,span,p');" +
+            "    var ctx=pBox?(pBox.innerText||'').toLowerCase():'';" +
+            "    if(/\\bemi\\b|per month|\\/mo|exchange|cashback/.test(ctx))return;" +
+            "    var st=window.getComputedStyle(el);" +
+            "    if(st&&st.textDecorationLine&&st.textDecorationLine.indexOf('line-through')!==-1)return;" +
+            "    var txt=(el.innerText||el.getAttribute('content')||'').replace(/[,\\s]/g,'');" +
+            "    var m=txt.match(/\\d+(\\.\\d{1,2})?/);" +
+            "    if(m){var fs=st?parseFloat(st.fontSize)||14:14;addCand(parseFloat(m[0]),item.w+fs);}" +
+            "  });" +
+            "});" +
+            "document.querySelectorAll('div,span,p,strong,h1,h2,h3,h4,b').forEach(function(el){" +
+            "  if(el.children.length>1)return;" +
+            "  var raw=(el.innerText||'').trim();" +
+            "  if(!raw||raw.length>22)return;" +
+            "  if(!/^[₹$€£]\\s?[\\d,]+(\\.\\d{1,2})?$/.test(raw))return;" +
+            "  if(el.closest('s,del,.a-text-strike,[data-a-strike=\"true\"]'))return;" +
+            "  var st=window.getComputedStyle(el);" +
+            "  if(!st||st.display==='none'||st.visibility==='hidden')return;" +
+            "  if(st.textDecorationLine&&st.textDecorationLine.indexOf('line-through')!==-1)return;" +
+            "  var rect=el.getBoundingClientRect();" +
+            "  if(rect.width===0||rect.height===0||rect.top<40||rect.top>1200)return;" +
+            "  var pBox=el.parentElement;" +
+            "  var ctx=pBox?(pBox.innerText||'').toLowerCase():'';" +
+            "  if(/\\bemi\\b|per month|\\/mo|save\\s|off\\b|cashback|shipping|delivery|mrp/.test(ctx))return;" +
+            "  var v=parseFloat(raw.replace(/[^0-9.]/g,''));" +
+            "  var fs=parseFloat(st.fontSize)||14;" +
+            "  addCand(v,60+fs*2-(rect.top/60));" +
+            "});" +
+            "var found=Object.keys(map).map(function(k){return{v:parseFloat(k),s:map[k]};})" +
+            "  .sort(function(a,b){return b.s-a.s;}).map(function(x){return x.v;});" +
             "return JSON.stringify({prices:found.slice(0,6),title:title||'',image:img||''});" +
             "})()";
 
@@ -308,8 +375,9 @@ public class PricePickerActivity extends Activity {
             return;
         }
         double p = detectedPrices.get(selectedPriceIndex);
-        String formatted = (p == Math.floor(p)) ? String.valueOf((long) p) : String.valueOf(p);
-        priceValueText.setText("₹" + formatted);
+        java.text.NumberFormat nf = java.text.NumberFormat.getNumberInstance(new java.util.Locale("en", "IN"));
+        nf.setMaximumFractionDigits(2);
+        priceValueText.setText("₹" + nf.format(p));
         if (detectedPrices.size() > 1) {
             priceHintText.setText("Likely price (" + (selectedPriceIndex + 1) + "/" + detectedPrices.size() + ") · Tap to pick another");
         } else {

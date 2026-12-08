@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "1.0.9",
-  "notes": "In-app Select Price browser, Insights, Watch Log, Actions menu, Custom Tags, Notification Rules, Background JobScheduler, and JSON Backup",
+  "versionCode": 53,
+  "versionName": "1.0.52",
+  "notes": "Frosted floating navigation bar matching PulseBrowser (live blur, light tint, hairline edge).",
   "apkUrl": "https://price-tracker-chi-two.vercel.app/PricePulse.apk"
 }

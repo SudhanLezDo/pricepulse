@@ -33,12 +33,13 @@
       </div>
     </header>
 
-    <!-- Main Scrollable Content -->
+    <!-- Main Scrollable Content (Horizontal Page Carousel) -->
     <main class="app-main" id="appMain">
+      <div class="pages-track" id="pagesTrack">
       <!-- WATCHLIST VIEW -->
       <section class="view active" id="view-watchlist" aria-label="Watchlist">
-        <!-- Summary Hero Card -->
-        <div class="summary-card">
+        <!-- Summary Hero Card (Tap for Wishlist Breakdown) -->
+        <div class="summary-card" id="summaryCardTrigger" role="button" tabindex="0">
           <div class="summary-stat">
             <span class="summary-label">Tracking</span>
             <strong class="summary-value" id="statTracking">0</strong>
@@ -55,14 +56,21 @@
           </div>
         </div>
 
-        <!-- Quick URL Bar -->
-        <div class="quick-paste-bar" id="quickPasteTrigger" role="button" tabindex="0">
-          <svg class="quick-paste-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-          </svg>
-          <span class="quick-paste-placeholder">Paste Amazon, Flipkart, or any product link…</span>
-          <span class="quick-paste-pill">+ Track</span>
+        <!-- Search & Sort Row -->
+        <div class="search-sort-row">
+          <input type="search" id="searchInput" class="search-input" placeholder="Search products or stores…" />
+          <div class="m3-select" data-select="sort" id="sortDropdown">
+            <button type="button" class="m3-select-btn" aria-haspopup="listbox" aria-expanded="false">
+              <span class="m3-select-label">Newest</span>
+              <svg class="m3-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <div class="m3-menu hidden" role="listbox">
+              <button type="button" class="m3-menu-item active" data-value="newest">Newest</button>
+              <button type="button" class="m3-menu-item" data-value="drop">Biggest Drop</button>
+              <button type="button" class="m3-menu-item" data-value="low">Lowest Price</button>
+              <button type="button" class="m3-menu-item" data-value="high">Highest Price</button>
+            </div>
+          </div>
         </div>
 
         <!-- Filter & View Toolbar -->
@@ -99,6 +107,18 @@
 
         <!-- Product Cards List -->
         <div class="product-list view-list" id="productList"></div>
+
+        <!-- Bulk Action Bar -->
+        <div class="bulk-action-bar hidden" id="bulkActionBar">
+          <span class="bulk-count" id="bulkCountLabel">0 selected</span>
+          <div class="bulk-actions-btns">
+            <button type="button" class="btn btn-secondary btn-sm" id="bulkRefreshBtn">Refresh</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="bulkPauseBtn">Pause</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="bulkTagBtn">Tag</button>
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="bulkDeleteBtn">Delete</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="bulkCancelBtn">Done</button>
+          </div>
+        </div>
       </section>
 
       <!-- ALERTS VIEW -->
@@ -150,8 +170,9 @@
               </button>
               <div class="m3-menu hidden" role="listbox">
                 <button type="button" class="m3-menu-item active" data-value="system">System</button>
-                <button type="button" class="m3-menu-item" data-value="dark">Dark</button>
                 <button type="button" class="m3-menu-item" data-value="light">Light</button>
+                <button type="button" class="m3-menu-item" data-value="dark">Dark</button>
+                <button type="button" class="m3-menu-item" data-value="amoled">AMOLED</button>
               </div>
             </div>
           </div>
@@ -240,6 +261,16 @@
         <div class="settings-group">
           <div class="setting-row">
             <div class="setting-info">
+              <span class="setting-title">Cloud Backup</span>
+              <span class="setting-desc" id="cloudBackupDesc">Sync watchlist using your mobile number</span>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-primary btn-sm" id="cloudBackupBtn">Backup</button>
+              <button class="btn btn-secondary btn-sm" id="cloudRestoreBtn">Restore</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-info">
               <span class="setting-title">Export / Import Watchlist</span>
               <span class="setting-desc">Save or restore your products as JSON</span>
             </div>
@@ -251,6 +282,7 @@
           </div>
         </div>
       </section>
+      </div>
     </main>
 
     <!-- Material 3 Expressive Floating Toolbar + Detached FAB -->
@@ -314,10 +346,7 @@
 
         <div class="form-group">
           <label for="productUrl">Product Link</label>
-          <div class="input-with-action">
-            <input type="url" id="productUrl" class="input-field" placeholder="https://www.amazon.in/dp/..." required />
-            <button type="button" class="paste-btn" id="pasteUrlBtn">Paste</button>
-          </div>
+          <input type="text" inputmode="url" id="productUrl" class="input-field" placeholder="Paste product link or share text…" required />
           <div class="detected-store hidden" id="detectedStoreBadge">
             <span class="store-dot"></span>
             <span id="detectedStoreName">Amazon</span>
@@ -342,6 +371,11 @@
           </div>
         </div>
 
+        <div class="form-group">
+          <label>Tag <span class="muted-label">(Auto-detected if skipped)</span></label>
+          <div class="tag-chips-wrap" id="addSheetTagChips"></div>
+        </div>
+
         <button type="submit" class="btn btn-primary btn-block btn-lg" id="submitProductBtn">
           Start Tracking
         </button>
@@ -362,7 +396,14 @@
       </div>
 
       <div class="sheet-body" id="detailBody">
-        <h2 class="detail-title" id="detailTitle">Product Name</h2>
+        <div class="detail-title-row">
+          <h2 class="detail-title" id="detailTitle">Product Name</h2>
+          <button type="button" class="icon-btn-sm" id="editDetailTitleBtn" title="Rename product" aria-label="Rename product">✎</button>
+        </div>
+        <div class="input-inline mb-12 hidden" id="detailTitleEditRow">
+          <input type="text" id="detailTitleInput" class="input-field" placeholder="Product title" />
+          <button type="button" class="btn btn-primary btn-sm" id="saveDetailTitleBtn">Save</button>
+        </div>
         <a href="#" target="_blank" rel="noopener noreferrer" class="detail-link" id="detailUrlLink">
           Open on store ↗
         </a>
@@ -375,6 +416,7 @@
               <span class="delta-badge" id="detailDeltaBadge">0%</span>
             </div>
             <div class="muted-label mt-8" id="detailBaseCompare" style="margin-top:4px;"></div>
+            <div class="deal-signal-pill hidden" id="detailDealSignal"></div>
           </div>
         </div>
 
@@ -409,8 +451,42 @@
         </div>
 
         <div class="form-group">
+          <label for="detailTargetPriceInput">Target Price Alert (Notify below)</label>
+          <input type="number" id="detailTargetPriceInput" class="input-field" placeholder="e.g. 45000" min="0" />
+          <div class="target-progress-wrap hidden" id="detailTargetWrap">
+            <div class="target-progress-track">
+              <div class="target-progress-fill" id="detailTargetBarFill" style="width:0%"></div>
+            </div>
+            <span class="muted-label" id="detailTargetStatus"></span>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="detailOfferInput">Bank / Coupon Offer</label>
+            <input type="text" id="detailOfferInput" class="input-field" placeholder="e.g. 10% or 1500" />
+          </div>
+          <div class="form-group">
+            <label>Effective Price</label>
+            <div class="effective-price-box" id="detailEffectivePrice">—</div>
+          </div>
+        </div>
+
+        <div class="form-group">
           <label for="detailNoteInput">Deal Note</label>
           <input type="text" id="detailNoteInput" class="input-field" placeholder="e.g. Wait for ₹5,000 or HDFC 10% off" />
+        </div>
+
+        <div class="watch-log-card mb-12" id="detailCompareCard">
+          <div class="chart-header">
+            <span class="chart-title">Compare Stores</span>
+            <span class="muted-label" id="detailCompareHint">Add another store link</span>
+          </div>
+          <div class="store-links-list" id="detailStoreLinksList"></div>
+          <form id="addStoreLinkForm" class="input-inline mt-8">
+            <input type="text" inputmode="url" id="addStoreLinkInput" class="input-field" placeholder="Paste Flipkart, Amazon, or store link…" required />
+            <button type="submit" class="btn btn-secondary btn-sm" id="addStoreLinkBtn">+ Add</button>
+          </form>
         </div>
 
         <div class="watch-log-card">
@@ -465,6 +541,27 @@
     </div>
   </div>
 
+  <!-- EDIT / DELETE TAG BOTTOM SHEET -->
+  <div class="sheet-backdrop hidden" id="editTagSheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="editTagSheetTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="editTagSheetTitle">Edit Tag</h2>
+        <button class="icon-btn-sm" id="closeEditTagSheetBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body">
+        <form id="editTagForm" class="form-group">
+          <label for="editTagInput">Tag Name</label>
+          <div class="input-inline">
+            <input type="text" id="editTagInput" class="input-field" placeholder="Tag name" maxlength="28" required />
+            <button type="submit" class="btn btn-primary btn-sm">Save</button>
+          </div>
+        </form>
+        <button type="button" class="btn btn-danger-ghost btn-block mt-8" id="deleteTagBtn">Delete Tag</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM REMOVE BOTTOM SHEET -->
   <div class="sheet-backdrop hidden" id="confirmSheetBackdrop">
     <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
@@ -495,7 +592,7 @@
         </div>
         <div class="form-group">
           <label for="profileNameInput">Display Name (Optional)</label>
-          <input type="text" id="profileNameInput" class="input-field" placeholder="e.g. Sudhan" />
+          <input type="text" id="profileNameInput" class="input-field" placeholder="Your name" />
         </div>
         <button type="submit" class="btn btn-primary btn-block btn-lg">Save & Continue</button>
         <button type="button" class="btn btn-danger-ghost btn-block mt-8 hidden" id="logoutProfileBtn">Sign Out to Guest</button>
@@ -514,6 +611,34 @@
         <div class="detail-actions">
           <button class="btn btn-secondary" id="updateLaterBtn">Later</button>
           <button class="btn btn-primary" id="updateNowBtn">Update Now</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WISHLIST SUMMARY BREAKDOWN SHEET -->
+  <div class="sheet-backdrop hidden" id="summarySheetBackdrop">
+    <div class="bottom-sheet" role="dialog" aria-modal="true" aria-labelledby="summarySheetTitle">
+      <div class="sheet-handle"></div>
+      <div class="sheet-header">
+        <h2 id="summarySheetTitle">Wishlist Breakdown</h2>
+        <button class="icon-btn-sm" id="closeSummarySheetBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="detail-meta-grid" style="grid-template-columns: 1fr 1fr; margin-bottom: 12px;">
+          <div class="meta-box">
+            <span class="muted-label">Total Wishlist Value</span>
+            <strong id="sumTotalValue" style="font-size:18px;">₹0</strong>
+          </div>
+          <div class="meta-box">
+            <span class="muted-label">Total Drop Savings</span>
+            <strong class="text-emerald" id="sumTotalSavings" style="font-size:18px;">₹0</strong>
+          </div>
+        </div>
+        <div class="detail-meta-grid">
+          <div class="meta-box"><span class="muted-label">Active</span><strong id="sumActiveCount">0</strong></div>
+          <div class="meta-box"><span class="muted-label">Dropped</span><strong class="text-emerald" id="sumDroppedCount">0</strong></div>
+          <div class="meta-box"><span class="muted-label">Paused</span><strong id="sumPausedCount">0</strong></div>
         </div>
       </div>
     </div>

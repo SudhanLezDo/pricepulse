@@ -9,6 +9,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -48,12 +49,13 @@ public class MainActivity extends Activity {
         createNotificationChannel();
         requestNotifPermissionIfNeeded();
 
+        boolean systemDark = isSystemDarkMode();
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0E0E14"));
+        webView.setBackgroundColor(Color.parseColor(systemDark ? "#0E0E14" : "#FAF7FF"));
         setContentView(webView);
 
         enableEdgeToEdge();
-        applySystemBarTheme(true);
+        applySystemBarTheme(systemDark);
 
         webView.setOnApplyWindowInsetsListener((v, insets) -> {
             float density = getResources().getDisplayMetrics().density;
@@ -106,6 +108,7 @@ public class MainActivity extends Activity {
                 pageLoaded = true;
                 injectSafeInsets();
                 injectDynamicColors();
+                injectSystemTheme(isSystemDarkMode());
                 deliverPendingShare();
                 deliverPendingNotifAction();
             }
@@ -235,9 +238,17 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 30) {
                 WindowInsetsController controller = window.getInsetsController();
                 if (controller != null) {
-                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    controller.setSystemBarsAppearance(isDark ? 0 : mask, mask);
+                    // Status bar: dark icons in light mode, light icons in dark mode
+                    controller.setSystemBarsAppearance(
+                        isDark ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    );
+                    // Navigation pill: always light (white in light, gray in dark)
+                    // — never set APPEARANCE_LIGHT_NAVIGATION_BARS
+                    controller.setSystemBarsAppearance(
+                        0,
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                    );
                 }
             } else {
                 View decor = window.getDecorView();
@@ -247,6 +258,7 @@ public class MainActivity extends Activity {
                 } else {
                     flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
                 }
+                // Never set SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR — pill stays light
                 decor.setSystemUiVisibility(flags);
             }
         } catch (Throwable ignored) {
@@ -278,7 +290,21 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
+        if (webView != null && pageLoaded) {
+            webView.evaluateJavascript(
+                "(function(){ return window.handleAndroidBack ? window.handleAndroidBack() : false; })()",
+                value -> {
+                    if ("true".equals(value)) return;
+                    runOnUiThread(() -> {
+                        if (webView.canGoBack()) {
+                            webView.goBack();
+                        } else {
+                            MainActivity.super.onBackPressed();
+                        }
+                    });
+                }
+            );
+        } else if (webView != null && webView.canGoBack()) {
             webView.goBack();
         } else {
             super.onBackPressed();
@@ -311,10 +337,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isSystemDarkMode() {
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return nightMode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private void injectSystemTheme(boolean isDark) {
+        if (webView == null) return;
+        webView.post(() -> webView.evaluateJavascript(
+            "if (window.setSystemTheme) { window.setSystemTheme(" + isDark + "); }",
+            null
+        ));
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean isDark = (newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        if (pageLoaded) {
+            injectSystemTheme(isDark);
+            injectDynamicColors();
+        }
+    }
+
     public class AndroidBridge {
         @JavascriptInterface
+        public boolean isSystemDark() {
+            return isSystemDarkMode();
+        }
+
+        @JavascriptInterface
         public void setTheme(boolean isDark) {
-            runOnUiThread(() -> applySystemBarTheme(isDark));
+            setThemeMode(isDark, false);
+        }
+
+        @JavascriptInterface
+        public void setThemeMode(boolean isDark, boolean isAmoled) {
+            runOnUiThread(() -> {
+                applySystemBarTheme(isDark);
+                if (webView != null) {
+                    String bg = isAmoled ? "#000000" : (isDark ? "#0E0E14" : "#FAF7FF");
+                    webView.setBackgroundColor(Color.parseColor(bg));
+                }
+            });
         }
 
         @JavascriptInterface
@@ -325,6 +390,54 @@ public class MainActivity extends Activity {
                 i.putExtra("url", url);
                 startActivityForResult(i, REQ_PRICE_PICKER);
             });
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(final String apkUrl) {
+            new Thread(() -> {
+                try {
+                    java.net.URL u = new java.net.URL(apkUrl);
+                    java.net.HttpURLConnection conn = (java.net.HttpURLConnection) u.openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(12000);
+                    conn.setReadTimeout(20000);
+                    int total = conn.getContentLength();
+                    java.io.File outFile = new java.io.File(getCacheDir(), "PricePulse-update.apk");
+                    try (java.io.InputStream is = conn.getInputStream();
+                         java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                        byte[] buf = new byte[8192];
+                        int read;
+                        long downloaded = 0;
+                        int lastPct = -1;
+                        while ((read = is.read(buf)) != -1) {
+                            fos.write(buf, 0, read);
+                            downloaded += read;
+                            if (total > 0) {
+                                int pct = (int) ((downloaded * 100) / total);
+                                if (pct != lastPct && (pct % 10 == 0 || pct == 100)) {
+                                    lastPct = pct;
+                                    final int p = pct;
+                                    webView.post(() -> webView.evaluateJavascript(
+                                        "if (window.__onUpdateProgress) window.__onUpdateProgress(" + p + ");", null
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    runOnUiThread(() -> {
+                        Uri apkUri = Uri.parse("content://com.pricepulse.app.apkprovider/update.apk");
+                        Intent install = new Intent(Intent.ACTION_VIEW);
+                        install.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                        install.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(install);
+                        webView.evaluateJavascript("if (window.__onUpdateReady) window.__onUpdateReady();", null);
+                    });
+                } catch (Exception e) {
+                    webView.post(() -> webView.evaluateJavascript(
+                        "if (window.__onUpdateError) window.__onUpdateError();", null
+                    ));
+                }
+            }).start();
         }
 
         @JavascriptInterface
@@ -533,7 +646,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void notify(String title, String body, String productId) {
-            int notifId = (int) (System.currentTimeMillis() & 0x7fffffff);
+            int notifId = (productId != null && !productId.isEmpty())
+                ? (productId.hashCode() & 0x7fffffff)
+                : (int) (System.currentTimeMillis() & 0x7fffffff);
 
             Intent viewIntent = new Intent(MainActivity.this, MainActivity.class);
             viewIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);

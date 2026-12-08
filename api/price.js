@@ -40,7 +40,8 @@ export default async function handler(req, res) {
       return res.status(422).json({
         error: 'Could not extract price from page (store may require JS rendering or anti-bot verification).',
         title: extracted.title || null,
-        image: extracted.image || null
+        image: extracted.image || null,
+        outOfStock: Boolean(extracted.outOfStock)
       });
     }
 
@@ -49,6 +50,7 @@ export default async function handler(req, res) {
       title: extracted.title || null,
       image: extracted.image || null,
       currency: extracted.currency || null,
+      outOfStock: Boolean(extracted.outOfStock),
       source: parsedUrl.hostname
     });
   } catch (err) {
@@ -70,6 +72,14 @@ function extractPriceAndTitle(html, hostname) {
   let title = null;
   let image = null;
   let currency = null;
+  let outOfStock = false;
+
+  // Check structured & HTML availability signals
+  if (/schema\.org\/OutOfStock|"availability"\s*:\s*"[^"]*OutOfStock"/i.test(html)) {
+    outOfStock = true;
+  } else if (/(?:currently unavailable|this item is currently out of stock|sold out)/i.test(html.replace(/<script[\s\S]*?<\/script>/gi, ''))) {
+    outOfStock = true;
+  }
 
   // 1. JSON-LD structured data (most reliable across e-commerce sites)
   const ldMatches = html.matchAll(/<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi);
@@ -151,5 +161,5 @@ function extractPriceAndTitle(html, hostname) {
     }
   }
 
-  return { price, title, image, currency };
+  return { price, title, image, currency, outOfStock };
 }

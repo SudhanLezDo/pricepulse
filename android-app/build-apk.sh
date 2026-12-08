@@ -42,7 +42,8 @@ javac --release 11 \
   "$SCRIPT_DIR/src/com/pricepulse/app/MainActivity.java" \
   "$SCRIPT_DIR/src/com/pricepulse/app/NotificationActionReceiver.java" \
   "$SCRIPT_DIR/src/com/pricepulse/app/PricePickerActivity.java" \
-  "$SCRIPT_DIR/src/com/pricepulse/app/PriceCheckJobService.java"
+  "$SCRIPT_DIR/src/com/pricepulse/app/PriceCheckJobService.java" \
+  "$SCRIPT_DIR/src/com/pricepulse/app/ApkFileProvider.java"
 
 echo "⚙️ Converting bytecode to DEX with d8..."
 find "$SCRIPT_DIR/build/obj" -name "*.class" -print0 | xargs -0 \
@@ -57,20 +58,31 @@ cp "$SCRIPT_DIR/build/dex/classes.dex" "$SCRIPT_DIR/build/classes.dex"
 echo "📐 Aligning APK..."
 "$BUILD_TOOLS/zipalign" -f 4 "$SCRIPT_DIR/build/unaligned.apk" "$SCRIPT_DIR/build/aligned.apk"
 
-KEYSTORE="$SCRIPT_DIR/debug.keystore"
+KEYSTORE="$SCRIPT_DIR/pricepulse-signing.p12"
 if [ ! -f "$KEYSTORE" ]; then
-  echo "🔑 Generating debug keystore..."
-  keytool -genkeypair -v -keystore "$KEYSTORE" -storepass android \
-    -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
-    -validity 10000 -dname "CN=PricePulse,O=Internal,C=IN" >/dev/null 2>&1
+  # Never create a new key: APKs signed with a different key cannot update the installed app.
+  echo "❌ Signing key missing: $KEYSTORE"
+  echo "   Restore it from ~/Documents/Pulse Apps Signing Key Backup/ (or your off-Mac copy)."
+  exit 1
 fi
+# Password comes from the macOS Keychain (or KS_PASS) and is passed via the environment,
+# so it never appears in this script, the shell history or the process list.
+if [ -z "${KS_PASS:-}" ]; then
+  KS_PASS="$(security find-generic-password -s "PricePulse signing key" -w 2>/dev/null || true)"
+fi
+if [ -z "$KS_PASS" ]; then
+  echo "❌ Signing key password not found in the Keychain (item: PricePulse signing key)."
+  exit 1
+fi
+export KS_PASS
 
 echo "✍️ Signing APK..."
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" \
-  --ks-pass pass:android \
-  --key-pass pass:android \
+  --ks-pass env:KS_PASS \
+  --key-pass env:KS_PASS \
   --out "$SCRIPT_DIR/PricePulse.apk" \
   "$SCRIPT_DIR/build/aligned.apk"
+unset KS_PASS
 
 echo "✅ Built: $SCRIPT_DIR/PricePulse.apk"

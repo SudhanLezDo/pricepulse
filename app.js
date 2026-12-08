@@ -1,8 +1,8 @@
 (() => {
   const STORAGE_KEY = 'pricepulse_state_v1';
   const PROFILE_KEY = 'pricepulse_active_profile';
-  const APP_VERSION_CODE = 10;
-  const APP_VERSION_NAME = '1.0.9';
+  const APP_VERSION_CODE = 53;
+  const APP_VERSION_NAME = '1.0.52';
   const UPDATE_MANIFEST_URL = 'https://price-tracker-chi-two.vercel.app/version.json';
 
   const DEFAULT_SETTINGS = {
@@ -16,94 +16,21 @@
   };
 
   function createDemoProducts() {
-    const now = Date.now();
-    const day = 86400000;
-    return [
-      {
-        id: 'p1',
-        title: 'Sony WH-1000XM5 Wireless Noise Cancelling Headphones',
-        url: 'https://www.amazon.in/dp/B09XS7JWHH',
-        store: 'Amazon',
-        originalPrice: 29990,
-        currentPrice: 24990,
-        targetPrice: 25990,
-        timesPerDay: 4,
-        preferredTime: '09:00',
-        lastCheckedAt: now - 1000 * 60 * 14,
-        nextCheckAt: now + 1000 * 60 * 346,
-        history: [
-          { t: now - 6 * day, p: 29990 },
-          { t: now - 5 * day, p: 29990 },
-          { t: now - 4 * day, p: 28490 },
-          { t: now - 3 * day, p: 28490 },
-          { t: now - 2 * day, p: 26990 },
-          { t: now - 1 * day, p: 25490 },
-          { t: now, p: 24990 }
-        ]
-      },
-      {
-        id: 'p2',
-        title: 'Apple iPhone 16 (128 GB) — Ultramarine',
-        url: 'https://www.flipkart.com/apple-iphone-16-ultramarine-128-gb/p/itm12345',
-        store: 'Flipkart',
-        originalPrice: 79900,
-        currentPrice: 74900,
-        targetPrice: 71999,
-        timesPerDay: 6,
-        preferredTime: '08:00',
-        lastCheckedAt: now - 1000 * 60 * 42,
-        nextCheckAt: now + 1000 * 60 * 198,
-        history: [
-          { t: now - 6 * day, p: 79900 },
-          { t: now - 5 * day, p: 79900 },
-          { t: now - 4 * day, p: 77900 },
-          { t: now - 3 * day, p: 76900 },
-          { t: now - 2 * day, p: 76900 },
-          { t: now - 1 * day, p: 75400 },
-          { t: now, p: 74900 }
-        ]
-      },
-      {
-        id: 'p3',
-        title: 'Logitech MX Master 3S Performance Wireless Mouse',
-        url: 'https://www.amazon.in/dp/B0B11LJ69K',
-        store: 'Amazon',
-        originalPrice: 9495,
-        currentPrice: 9495,
-        targetPrice: 8200,
-        timesPerDay: 2,
-        preferredTime: '10:00',
-        lastCheckedAt: now - 1000 * 60 * 120,
-        nextCheckAt: now + 1000 * 60 * 600,
-        history: [
-          { t: now - 5 * day, p: 9495 },
-          { t: now - 4 * day, p: 9295 },
-          { t: now - 3 * day, p: 9495 },
-          { t: now - 2 * day, p: 9495 },
-          { t: now - 1 * day, p: 9495 },
-          { t: now, p: 9495 }
-        ]
-      }
-    ];
+    return [];
   }
 
   function createDemoAlerts() {
-    const now = Date.now();
-    return [
-      {
-        id: 'a1',
-        productId: 'p1',
-        title: 'Target Price Hit on Amazon!',
-        desc: 'Sony WH-1000XM5 dropped to ₹24,990 (below your ₹25,990 target).',
-        createdAt: now - 1000 * 60 * 14,
-        unread: true
-      }
-    ];
+    return [];
   }
 
   let activeProfile = loadProfile();
   let state = loadState();
   let activeFilter = 'all';
+  let activeSort = 'newest';
+  let searchQuery = '';
+  let addSheetSelectedTags = [];
+  let bulkSelectMode = false;
+  let bulkSelectedIds = new Set();
   let activeTab = 'watchlist';
   let selectedProductId = null;
   let pendingDeleteId = null;
@@ -150,7 +77,75 @@
     };
   }
 
-  function saveState() {
+  let autoBackupTimer = null;
+
+  function scheduleAutoBackup() {
+    if (!activeProfile || !activeProfile.phone) return;
+    clearTimeout(autoBackupTimer);
+    autoBackupTimer = setTimeout(() => {
+      autoBackupTimer = null;
+      const api = location.protocol === 'https:' ? '/api/backup' : 'https://price-tracker-chi-two.vercel.app/api/backup';
+      fetch(api, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: activeProfile.phone,
+          name: activeProfile.name || '',
+          payload: state
+        })
+      }).then((res) => {
+        if (res.ok && $('cloudBackupDesc')) {
+          $('cloudBackupDesc').textContent = `Auto-synced (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+        }
+      }).catch(() => {});
+    }, 150);
+  }
+
+  let isPullingCloud = false;
+  async function syncFromCloud() {
+    if (document.hidden || !activeProfile || !activeProfile.phone || autoBackupTimer || isPullingCloud) return;
+    isPullingCloud = true;
+    try {
+      const api = location.protocol === 'https:' ? '/api/backup' : 'https://price-tracker-chi-two.vercel.app/api/backup';
+      const localTs = Number(state.updatedAt) || 0;
+      const tsRes = await fetch(`${api}?phone=${encodeURIComponent(activeProfile.phone)}&tsOnly=1`, { cache: 'no-store' });
+      if (!tsRes.ok) return;
+      const tsData = await tsRes.json();
+      if (!tsData.found || (Number(tsData.ts) || 0) <= localTs) return;
+
+      const res = await fetch(`${api}?phone=${encodeURIComponent(activeProfile.phone)}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.found && data.payload && Array.isArray(data.payload.products)) {
+        const remoteTs = Number(data.payload.updatedAt) || new Date(data.updated_at).getTime() || 0;
+        if (remoteTs > localTs) {
+          state = {
+            settings: { ...DEFAULT_SETTINGS, ...(data.payload.settings || {}) },
+            tags: Array.isArray(data.payload.tags) ? data.payload.tags : state.tags,
+            products: data.payload.products,
+            alerts: Array.isArray(data.payload.alerts) ? data.payload.alerts : [],
+            updatedAt: remoteTs
+          };
+          saveState(true);
+          initSettings();
+          renderFilterStrip();
+          renderWatchlist();
+          renderAlerts();
+          if ($('cloudBackupDesc')) {
+            $('cloudBackupDesc').textContent = `Synced (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+          }
+        }
+      }
+    } catch {
+    } finally {
+      isPullingCloud = false;
+    }
+  }
+
+  function saveState(skipAutoBackup = false) {
+    if (!skipAutoBackup) {
+      state.updatedAt = Date.now();
+    }
     localStorage.setItem(getStorageKey(), JSON.stringify(state));
     if (window.AndroidBridge && typeof window.AndroidBridge.syncWatchlist === 'function') {
       const payload = (state.products || []).map((p) => ({
@@ -161,6 +156,7 @@
       }));
       window.AndroidBridge.syncWatchlist(JSON.stringify(payload));
     }
+    if (!skipAutoBackup) scheduleAutoBackup();
   }
 
   // DOM Elements
@@ -208,6 +204,25 @@
     return remMins > 0 ? `In ${hrs}h ${remMins}m` : `In ${hrs}h`;
   }
 
+  function cleanProductUrl(rawInput) {
+    const str = String(rawInput || '').trim();
+    const urlMatch = str.match(/https?:\/\/[^\s"'<>]+/i);
+    if (!urlMatch) return str;
+    try {
+      const u = new URL(urlMatch[0]);
+      const stripPrefixes = ['utm_', 'fbclid', 'gclid', 'mc_', 'srsltid', 'aff', 'cmpid', 'ppt', 'lid', 'marketplace', 'store', 'ref', 'tag', 'linkcode', 'psc', 'th', 'qid', 'sr', 'keywords', 'dib', 'sp_csd', 'crid', 'sprefix', 'pf_rd_', 'pd_rd_', 'content-id'];
+      for (const key of [...u.searchParams.keys()]) {
+        const low = key.toLowerCase();
+        if (stripPrefixes.some((p) => low === p || low.startsWith(p))) {
+          u.searchParams.delete(key);
+        }
+      }
+      return u.toString();
+    } catch {
+      return urlMatch[0];
+    }
+  }
+
   function detectStore(urlStr) {
     try {
       const url = new URL(urlStr);
@@ -245,6 +260,26 @@
     toastEl.classList.remove('hidden');
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+  }
+
+  function showUndoToast(message, undoFn) {
+    toastEl.innerHTML = '';
+    const textSpan = document.createElement('span');
+    textSpan.textContent = message;
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.className = 'toast-undo-btn';
+    undoBtn.textContent = 'Undo';
+    undoBtn.addEventListener('click', () => {
+      clearTimeout(showToast._timer);
+      toastEl.classList.add('hidden');
+      if (typeof undoFn === 'function') undoFn();
+    });
+    toastEl.appendChild(textSpan);
+    toastEl.appendChild(undoBtn);
+    toastEl.classList.remove('hidden');
+    clearTimeout(showToast._timer);
+    showToast._timer = setTimeout(() => toastEl.classList.add('hidden'), 5000);
   }
 
   // SVG Chart Builders
@@ -354,21 +389,29 @@
     }
   }
 
-  function pushAlert(product, newPrice, oldPrice) {
+  function pushAlert(product, newPrice, oldPrice, storeName) {
     if (product.muted) return;
-    const dropPct = Math.round(((oldPrice - newPrice) / oldPrice) * 100);
+    const now = Date.now();
+    const recentDup = state.alerts.find(
+      (a) => a.productId === product.id && a.price === newPrice && now - (a.createdAt || 0) < 600000
+    );
+    if (recentDup) return;
+
+    const store = storeName || product.store;
+    const dropPct = oldPrice > 0 ? Math.round(((oldPrice - newPrice) / oldPrice) * 100) : 0;
     const hitTarget = product.targetPrice > 0 && newPrice <= product.targetPrice;
     const title = hitTarget
-      ? `Target Hit on ${product.store}!`
-      : `Price Dropped ${dropPct}% on ${product.store}`;
+      ? `Target Hit on ${store}!`
+      : `Price Dropped ${dropPct}% on ${store}`;
     const desc = `${product.title} is now ${formatMoney(newPrice)} (was ${formatMoney(oldPrice)}).`;
 
     state.alerts.unshift({
-      id: 'a_' + Date.now(),
+      id: 'a_' + now,
       productId: product.id,
+      price: newPrice,
       title,
       desc,
-      createdAt: Date.now(),
+      createdAt: now,
       unread: true
     });
 
@@ -439,6 +482,7 @@
     let newPrice = product.currentPrice;
     const prevPrice = product.currentPrice;
     let blockedByStore = false;
+    let alertedThisCheck = false;
 
     const liveEndpoint =
       location.protocol === 'https:'
@@ -470,7 +514,8 @@
       const data = {
         price: nativeData?.price || apiData?.price || null,
         title: nativeData?.title || apiData?.title || null,
-        image: nativeData?.image || apiData?.image || null
+        image: nativeData?.image || apiData?.image || null,
+        outOfStock: Boolean(nativeData?.outOfStock || apiData?.outOfStock)
       };
       if (data) {
         if (typeof data.price === 'number' && data.price > 0) {
@@ -482,6 +527,18 @@
         }
         if (data.image && typeof data.image === 'string') {
           product.image = data.image;
+        }
+        const wasOutOfStock = Boolean(product.outOfStock);
+        product.outOfStock = Boolean(data.outOfStock && !(typeof data.price === 'number' && data.price > 0));
+        if (wasOutOfStock && !product.outOfStock && newPrice > 0) {
+          recordWatchLog(product, 'restock', newPrice, 0);
+          if (!alertedThisCheck) {
+            pushAlert(product, newPrice, prevPrice || newPrice);
+            alertedThisCheck = true;
+          }
+          showToast(`${product.title} is back in stock!`);
+        } else if (!wasOutOfStock && product.outOfStock) {
+          recordWatchLog(product, 'oos', product.currentPrice || 0, 0);
         }
       }
     }
@@ -502,14 +559,16 @@
 
       if (prevPrice > 0 && newPrice < prevPrice) {
         recordWatchLog(product, 'drop', newPrice, pct);
-        if (state.settings.notifyDrop !== false || (state.settings.notifySignificant && pct >= 5)) {
+        if (!alertedThisCheck && (state.settings.notifyDrop !== false || (state.settings.notifySignificant && pct >= 5))) {
           pushAlert(product, newPrice, prevPrice);
+          alertedThisCheck = true;
         }
         showToast(`Price drop found: ${formatMoney(newPrice)}!`);
       } else if (prevPrice > 0 && newPrice > prevPrice) {
         recordWatchLog(product, 'up', newPrice, pct);
-        if (state.settings.notifyIncrease || (state.settings.notifySignificant && pct >= 5)) {
+        if (!alertedThisCheck && (state.settings.notifyIncrease || (state.settings.notifySignificant && pct >= 5))) {
           pushAlert(product, newPrice, prevPrice);
+          alertedThisCheck = true;
         }
         showToast(`Price increased: ${formatMoney(newPrice)}`);
       } else {
@@ -524,6 +583,61 @@
         showToast(`${product.store} blocked auto-fetch — tap ⋮ → Check or Open Link`);
       } else {
         showToast(`${product.store}: Could not read price yet`);
+      }
+    }
+
+    if (product.targetPrice > 0 && newPrice > 0) {
+      if (newPrice <= product.targetPrice && !product.targetAlerted) {
+        product.targetAlerted = true;
+        if (!alertedThisCheck) {
+          pushAlert(product, newPrice, prevPrice || product.originalPrice || newPrice);
+          alertedThisCheck = true;
+        }
+        showToast(`🎯 Target price hit: ${formatMoney(newPrice)}!`);
+      } else if (newPrice > product.targetPrice) {
+        product.targetAlerted = false;
+      }
+    }
+
+    // Check all store links equally (no primary — lowest price wins)
+    if (!forceDrop && Array.isArray(product.links) && product.links.length > 0) {
+      // The first link is always the product's own URL — sync it
+      const ownLink = product.links.find((l) => l.url === product.url);
+      if (ownLink) {
+        ownLink.price = product.currentPrice || ownLink.price;
+        ownLink.outOfStock = Boolean(product.outOfStock);
+        ownLink.lastCheckedAt = now;
+      }
+      // Fetch prices for every other link
+      const others = product.links.filter((l) => l !== ownLink && l.url);
+      for (const link of others) {
+        const fetched = await fetchStoreLinkQuick(link.url);
+        if (fetched) {
+          const prevLinkPrice = link.price;
+          if (fetched.price > 0) link.price = fetched.price;
+          link.outOfStock = Boolean(fetched.outOfStock && !(fetched.price > 0));
+          link.lastCheckedAt = now;
+          // Notify if any secondary link's price dropped
+          if (fetched.price > 0 && prevLinkPrice > 0 && fetched.price < prevLinkPrice && !alertedThisCheck) {
+            const dropPct = Math.round(((prevLinkPrice - fetched.price) / prevLinkPrice) * 1000) / 10;
+            if (state.settings.notifyDrop !== false || (state.settings.notifySignificant && dropPct >= 5)) {
+              pushAlert(product, fetched.price, prevLinkPrice, link.store);
+              alertedThisCheck = true;
+            }
+            showToast(`${link.store}: Price dropped to ${formatMoney(fetched.price)}!`);
+          }
+        }
+      }
+      // Update product's displayed price to the lowest across all links
+      const allLinkPrices = product.links.filter((l) => l.price > 0 && !l.outOfStock).map((l) => l.price);
+      if (allLinkPrices.length) {
+        const best = Math.min(...allLinkPrices);
+        const bestLink = product.links.find((l) => l.price === best && !l.outOfStock);
+        if (bestLink) {
+          product.currentPrice = best;
+          product.url = bestLink.url;
+          product.store = bestLink.store;
+        }
       }
     }
 
@@ -594,8 +708,50 @@
       `<button class="chip chip-add-tag" id="addTagChip" type="button">+ Tag</button>`;
 
     strip.querySelectorAll('.chip[data-filter]').forEach((chip) => {
-      chip.addEventListener('click', () => {
-        activeFilter = chip.dataset.filter;
+      const f = chip.dataset.filter;
+      let lpTimer = null;
+      let lpFired = false;
+      let startX = 0;
+      let startY = 0;
+
+      if (f && f.startsWith('tag:')) {
+        const tagName = f.slice(4);
+        chip.addEventListener('pointerdown', (e) => {
+          lpFired = false;
+          startX = e.clientX;
+          startY = e.clientY;
+          clearTimeout(lpTimer);
+          lpTimer = setTimeout(() => {
+            lpFired = true;
+            if (navigator.vibrate) navigator.vibrate(15);
+            openEditTagSheet(tagName);
+          }, 480);
+        }, { passive: true });
+
+        chip.addEventListener('pointermove', (e) => {
+          if (!lpTimer) return;
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) > 10) {
+            clearTimeout(lpTimer);
+            lpTimer = null;
+          }
+        }, { passive: true });
+
+        const cancelLp = () => {
+          clearTimeout(lpTimer);
+          lpTimer = null;
+        };
+        chip.addEventListener('pointerup', cancelLp, { passive: true });
+        chip.addEventListener('pointercancel', cancelLp, { passive: true });
+        chip.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+
+      chip.addEventListener('click', (e) => {
+        if (lpFired) {
+          lpFired = false;
+          e.preventDefault();
+          return;
+        }
+        activeFilter = f;
         renderFilterStrip();
         renderWatchlist();
       });
@@ -612,8 +768,13 @@
     const mode = state.settings.viewMode || 'list';
     productListEl.className = `product-list view-${mode}`;
 
+    const q = searchQuery.trim().toLowerCase();
     const filtered = state.products
       .filter((p) => {
+        if (q) {
+          const hay = `${p.title || ''} ${p.store || ''} ${(p.tags || []).join(' ')}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
         if (activeFilter === 'dropped') return p.originalPrice > 0 && p.currentPrice < p.originalPrice;
         if (activeFilter === 'amazon') return p.store.toLowerCase() === 'amazon';
         if (activeFilter === 'flipkart') return p.store.toLowerCase() === 'flipkart';
@@ -624,7 +785,24 @@
         }
         return true;
       })
-      .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+      .sort((a, b) => {
+        const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+        if (pinDiff !== 0) return pinDiff;
+        if (activeSort === 'drop') {
+          const dA = a.originalPrice > 0 && a.currentPrice > 0 ? (a.originalPrice - a.currentPrice) / a.originalPrice : -1;
+          const dB = b.originalPrice > 0 && b.currentPrice > 0 ? (b.originalPrice - b.currentPrice) / b.originalPrice : -1;
+          return dB - dA;
+        }
+        if (activeSort === 'low') {
+          const pA = a.currentPrice > 0 ? a.currentPrice : Number.MAX_SAFE_INTEGER;
+          const pB = b.currentPrice > 0 ? b.currentPrice : Number.MAX_SAFE_INTEGER;
+          return pA - pB;
+        }
+        if (activeSort === 'high') {
+          return (b.currentPrice || 0) - (a.currentPrice || 0);
+        }
+        return 0;
+      });
 
     if (!filtered.length) {
       productListEl.innerHTML = `
@@ -649,16 +827,26 @@
         const fallbackThumb = generateFallbackThumb(p);
         const imgSrc = p.image || extractAmazonAsinImage(p.url) || fallbackThumb;
 
+        const isSelected = bulkSelectMode && bulkSelectedIds.has(p.id);
+        const isTargetHit = p.targetPrice > 0 && hasPrice && p.currentPrice <= p.targetPrice;
+        const uniqueStores = Array.isArray(p.links) && p.links.length > 1
+          ? [...new Set(p.links.map((l) => l.store).filter(Boolean))]
+          : [p.store];
+
         return `
-          <article class="product-card ${isDown ? 'is-dropped' : ''}" data-id="${p.id}" style="--i:${idx}">
+          <article class="product-card ${isDown ? 'is-dropped' : ''} ${isSelected ? 'is-selected' : ''}" data-id="${p.id}" style="--i:${idx}">
             <div class="product-thumb">
               <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(p.title)}" loading="lazy" onerror="this.onerror=null;this.src='${fallbackThumb}';" />
             </div>
             <div class="card-body">
               <div class="card-top">
-                <span class="store-tag" data-store="${p.store}">${p.store}</span>
+                <div class="card-stores-row">
+                  ${uniqueStores.map((s) => `<span class="store-tag" data-store="${escapeHtml(s)}">${escapeHtml(s)}</span>`).join('')}
+                </div>
                 <div class="card-top-right">
                   ${p.pinned ? '<span class="pin-badge" title="Pinned">📌</span>' : ''}
+                  ${p.outOfStock ? '<span class="oos-pill">Out of Stock</span>' : ''}
+                  ${isTargetHit ? '<span class="target-hit-pill">🎯 Target</span>' : ''}
                   ${p.paused ? '<span class="muted-pill">Paused</span>' : p.muted ? '<span class="muted-pill">Muted</span>' : `<span class="freq-pill">${formatScheduleLabel(p)}</span>`}
                   <button type="button" class="card-remove-btn" data-remove-id="${p.id}" title="Remove product" aria-label="Remove product">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -678,7 +866,6 @@
                   </div>
                   <span class="delta-badge ${deltaClass}">${deltaLabel}</span>
                 </div>
-                <div class="sparkline-box">${buildSparklineSVG(p.history, isDown)}</div>
                 <div class="compact-remove-wrap">
                   <button type="button" class="card-remove-btn" data-remove-id="${p.id}" title="Remove product" aria-label="Remove product">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -688,10 +875,6 @@
                     </svg>
                   </button>
                 </div>
-              </div>
-              <div class="card-footer">
-                <span>${formatCountdown(p.nextCheckAt)}</span>
-                <span>${formatRelativeTime(p.lastCheckedAt)}</span>
               </div>
             </div>
           </article>
@@ -707,7 +890,58 @@
     });
 
     productListEl.querySelectorAll('.product-card').forEach((card) => {
-      card.addEventListener('click', () => openDetailSheet(card.dataset.id));
+      let lpTimer = null;
+      let lpMoved = false;
+      let lpTriggered = false;
+      const startLp = () => {
+        if (bulkSelectMode) return;
+        lpMoved = false;
+        lpTriggered = false;
+        clearTimeout(lpTimer);
+        lpTimer = setTimeout(() => {
+          if (lpMoved) return;
+          lpTriggered = true;
+          bulkSelectMode = true;
+          bulkSelectedIds.add(card.dataset.id);
+          if (navigator.vibrate) {
+            try { navigator.vibrate(18); } catch {}
+          }
+          updateBulkBar();
+          renderWatchlist();
+        }, 450);
+      };
+      const cancelLp = () => clearTimeout(lpTimer);
+
+      card.addEventListener('touchstart', startLp, { passive: true });
+      card.addEventListener('touchmove', () => { lpMoved = true; cancelLp(); }, { passive: true });
+      card.addEventListener('touchend', cancelLp, { passive: true });
+      card.addEventListener('touchcancel', cancelLp, { passive: true });
+      card.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        if (!bulkSelectMode) {
+          bulkSelectMode = true;
+          bulkSelectedIds.add(card.dataset.id);
+          updateBulkBar();
+          renderWatchlist();
+        }
+      });
+
+      card.addEventListener('click', () => {
+        if (lpTriggered) {
+          lpTriggered = false;
+          return;
+        }
+        if (bulkSelectMode) {
+          const id = card.dataset.id;
+          if (bulkSelectedIds.has(id)) bulkSelectedIds.delete(id);
+          else bulkSelectedIds.add(id);
+          if (bulkSelectedIds.size === 0) bulkSelectMode = false;
+          updateBulkBar();
+          renderWatchlist();
+        } else {
+          openDetailSheet(card.dataset.id);
+        }
+      });
     });
   }
 
@@ -765,12 +999,132 @@
     return String(str).replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
   }
 
-  // Navigation
+  // Navigation (Horizontal ViewPager Slide)
+  const TABS_ORDER = ['watchlist', 'alerts', 'settings'];
+
   function switchTab(tab) {
-    activeTab = tab;
-    document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-    $(`view-${tab}`).classList.add('active');
-    document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.tab === tab));
+    const idx = Math.max(0, TABS_ORDER.indexOf(tab));
+    activeTab = TABS_ORDER[idx];
+    const track = $('pagesTrack');
+    if (track) {
+      track.classList.remove('dragging');
+      track.style.transform = `translate3d(-${idx * 33.333333}%, 0, 0)`;
+    }
+    document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${activeTab}`));
+    document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.tab === activeTab));
+  }
+
+  // Smart Helpers: Auto-Tagging, Duplicate Guard, Deal Signal & Offer Calculator
+  function autoDetectTag(title, url) {
+    const text = `${title || ''} ${url || ''}`.toLowerCase();
+    const rules = [
+      { tag: 'Electronics', re: /\b(iphone|samsung|pixel|smartphone|phone|oneplus|redmi|xiaomi|realme|ipad|tablet|laptop|macbook|smartwatch|airpods|headphone|earbuds|speaker|monitor|camera|ssd|keyboard|mouse|charger|powerbank|tv|television)\b/ },
+      { tag: 'Fashion', re: /\b(shoe|sneaker|t-shirt|shirt|jeans|jacket|dress|kurta|saree|hoodie|fashion|apparel|clothing|sunglass|backpack|handbag)\b/ },
+      { tag: 'Home', re: /\b(sofa|chair|table|bed|mattress|lamp|kitchen|cooker|mixer|blender|vacuum|purifier|refrigerator|fridge|washing|furniture|home)\b/ },
+      { tag: 'Beauty', re: /\b(cream|serum|shampoo|perfume|lipstick|sunscreen|facewash|moisturizer|grooming|trimmer|beauty)\b/ },
+      { tag: 'Books', re: /\b(book|novel|kindle|paperback|hardcover)\b/ },
+      { tag: 'Fitness', re: /\b(protein|supplement|vitamin|dumbbell|yoga|fitness|treadmill)\b/ }
+    ];
+    for (const rule of rules) {
+      if (rule.re.test(text)) return rule.tag;
+    }
+    return null;
+  }
+
+  function normalizeProductIdentity(url) {
+    if (!url) return '';
+    const asinMatch = url.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
+    if (asinMatch) return `asin:${asinMatch[1].toUpperCase()}`;
+    try {
+      const u = new URL(url);
+      return `${u.origin}${u.pathname}`.replace(/\/+$/, '').toLowerCase();
+    } catch {
+      return url.trim().toLowerCase();
+    }
+  }
+
+  function findDuplicateProduct(url) {
+    const targetId = normalizeProductIdentity(url);
+    if (!targetId) return null;
+    return (
+      state.products.find(
+        (p) =>
+          normalizeProductIdentity(p.url) === targetId ||
+          (Array.isArray(p.links) && p.links.some((l) => normalizeProductIdentity(l.url) === targetId))
+      ) || null
+    );
+  }
+
+  function computeEffectivePrice(price, offerText) {
+    if (!price || price <= 0 || !offerText) return null;
+    const raw = String(offerText).trim();
+    if (!raw) return null;
+    const pctMatch = raw.match(/(\d+(?:\.\d+)?)\s*%/);
+    if (pctMatch) {
+      const pct = Math.min(95, Math.max(0, parseFloat(pctMatch[1])));
+      const eff = Math.max(0, Math.round(price * (1 - pct / 100)));
+      return { effective: eff, savings: price - eff };
+    }
+    const flatMatch = raw.match(/(\d+(?:,\d+)*(?:\.\d+)?)/);
+    if (flatMatch) {
+      const flat = parseFloat(flatMatch[1].replace(/,/g, ''));
+      if (flat > 0 && flat < price) {
+        const eff = Math.max(0, Math.round(price - flat));
+        return { effective: eff, savings: price - eff };
+      }
+    }
+    return null;
+  }
+
+  function updateEffectivePriceDisplay(p) {
+    const box = $('detailEffectivePrice');
+    if (!box) return;
+    if (!p || !p.currentPrice || p.currentPrice <= 0) {
+      box.textContent = '—';
+      return;
+    }
+    const res = computeEffectivePrice(p.currentPrice, p.offerText);
+    box.textContent = res
+      ? `${formatMoney(res.effective)} (save ${formatMoney(res.savings)})`
+      : formatMoney(p.currentPrice);
+  }
+
+  function getDealSignal(p) {
+    const prices = (p.history || []).map((h) => h.p).filter((x) => x > 0);
+    if (!p.currentPrice || p.currentPrice <= 0 || prices.length < 2) return null;
+    const min = Math.min(...prices);
+    const avg = prices.reduce((s, x) => s + x, 0) / prices.length;
+    if (p.currentPrice <= min) return { cls: 'buy', text: '🔥 Best Price · Buy Now' };
+    if (p.currentPrice <= min * 1.05) return { cls: 'near', text: '✓ Near Lowest · Good Deal' };
+    if (p.currentPrice > avg * 1.05) return { cls: 'wait', text: '⏳ Above Average · Wait' };
+    return { cls: 'near', text: '• Fair Price · Watch' };
+  }
+
+  function renderAddSheetTagChips() {
+    const wrap = $('addSheetTagChips');
+    if (!wrap) return;
+    const tags = state.tags || [];
+    if (!tags.length) {
+      wrap.innerHTML = '<span class="muted-label">Auto-tagged from product link</span>';
+      return;
+    }
+    wrap.innerHTML = tags
+      .map((t) => {
+        const active = addSheetSelectedTags.includes(t);
+        return `<button type="button" class="chip ${active ? 'active' : ''}" data-add-tag="${escapeHtml(t)}">${escapeHtml(t)}${active ? ' ✓' : ''}</button>`;
+      })
+      .join('');
+    wrap.querySelectorAll('.chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.addTag;
+        if (addSheetSelectedTags.includes(t)) {
+          addSheetSelectedTags = addSheetSelectedTags.filter((x) => x !== t);
+        } else {
+          addSheetSelectedTags.push(t);
+        }
+        renderAddSheetTagChips();
+      });
+    });
   }
 
   // Sheets
@@ -778,6 +1132,8 @@
     $('addProductForm').reset();
     $('editProductId').value = '';
     $('detectedStoreBadge').classList.add('hidden');
+    addSheetSelectedTags = productToEdit && Array.isArray(productToEdit.tags) ? [...productToEdit.tags] : [];
+    renderAddSheetTagChips();
 
     if (productToEdit) {
       $('addSheetTitle').textContent = 'Edit Tracker';
@@ -813,12 +1169,42 @@
     $('detectedStoreBadge').classList.remove('hidden');
   }
 
+  let pendingConfirmAction = null;
+
   function openConfirmDelete(id) {
     const p = state.products.find((item) => item.id === id);
     if (!p) return;
     pendingDeleteId = id;
+    pendingConfirmAction = null;
+    $('confirmTitle').textContent = 'Remove Product?';
+    $('confirmDeleteBtn').textContent = 'Remove';
     $('confirmDesc').textContent = `Remove "${p.title}" from your watchlist?`;
     confirmSheet.classList.remove('hidden');
+  }
+
+  function openConfirmAction(title, desc, btnLabel, onConfirm) {
+    pendingDeleteId = null;
+    pendingConfirmAction = onConfirm;
+    $('confirmTitle').textContent = title;
+    $('confirmDesc').textContent = desc;
+    $('confirmDeleteBtn').textContent = btnLabel;
+    confirmSheet.classList.remove('hidden');
+  }
+
+  function isLikelyDifferentProduct(baseTitle, candidateTitle) {
+    if (!baseTitle || !candidateTitle) return false;
+    const stop = new Set(['the', 'and', 'for', 'with', 'from', 'online', 'buy', 'best', 'price', 'india', 'amazon', 'flipkart', 'myntra', 'meesho', 'store', 'shop', 'new', 'latest', 'tracked', 'product']);
+    const tokenize = (s) =>
+      String(s)
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !stop.has(w));
+    const a = tokenize(baseTitle);
+    const b = new Set(tokenize(candidateTitle));
+    if (a.length < 2 || b.size < 2) return false;
+    const matches = a.filter((w) => b.has(w));
+    return matches.length === 0;
   }
 
   let activeChartRange = '1M';
@@ -888,9 +1274,24 @@
     if (!p) return;
     selectedProductId = id;
 
-    $('detailStorePill').textContent = p.store;
+    const uniqueStores = Array.isArray(p.links) && p.links.length > 1
+      ? [...new Set(p.links.map((l) => l.store).filter(Boolean))]
+      : [p.store];
+    const storePillEl = $('detailStorePill');
+    if (uniqueStores.length > 1) {
+      storePillEl.className = 'detail-store-pills';
+      storePillEl.innerHTML = uniqueStores
+        .map((s) => `<span class="store-tag" data-store="${escapeHtml(s)}">${escapeHtml(s)}</span>`)
+        .join('');
+    } else {
+      storePillEl.className = 'detail-store-pill';
+      storePillEl.textContent = p.store;
+    }
     $('detailTitle').textContent = p.title;
     $('detailUrlLink').href = p.url;
+    $('detailUrlLink').textContent = uniqueStores.length > 1
+      ? `Open best price on ${p.store} ↗`
+      : `Open on ${p.store} ↗`;
     $('detailCurrentPrice').textContent = p.currentPrice > 0 ? formatMoney(p.currentPrice) : 'Pending';
 
     const hasPrice = p.currentPrice > 0 && p.originalPrice > 0;
@@ -916,15 +1317,232 @@
     $('detailChecksCount').textContent = String(p.checkCount || Math.max(1, (p.history || []).length));
     $('detailNextCheck').textContent = p.paused ? 'Paused' : formatCountdown(p.nextCheckAt);
     $('detailNoteInput').value = p.note || '';
+    $('detailOfferInput').value = p.offerText || '';
+    updateEffectivePriceDisplay(p);
+
+    const titleEditRow = $('detailTitleEditRow');
+    if (titleEditRow) titleEditRow.classList.add('hidden');
+    const targetInput = $('detailTargetPriceInput');
+    if (targetInput) targetInput.value = p.targetPrice > 0 ? String(p.targetPrice) : '';
+    updateTargetProgress(p);
+
+    const signalEl = $('detailDealSignal');
+    if (signalEl) {
+      const sig = getDealSignal(p);
+      if (sig) {
+        signalEl.className = `deal-signal-pill ${sig.cls}`;
+        signalEl.textContent = sig.text;
+        signalEl.classList.remove('hidden');
+      } else {
+        signalEl.classList.add('hidden');
+      }
+    }
     renderWatchLog(p);
+    renderDetailStoreLinks(p);
 
     detailSheet.classList.remove('hidden');
   }
 
+  async function fetchStoreLinkQuick(url) {
+    const liveEndpoint =
+      location.protocol === 'https:'
+        ? '/api/price'
+        : 'https://price-tracker-chi-two.vercel.app/api/price';
+    let nativeData = null;
+    if (window.AndroidBridge && typeof window.AndroidBridge.fetchPrice === 'function') {
+      nativeData = await fetchPriceNative(url);
+    }
+    let apiData = null;
+    if (!nativeData || !nativeData.price) {
+      try {
+        const res = await fetch(`${liveEndpoint}?url=${encodeURIComponent(url)}`);
+        if (res.ok) apiData = await res.json();
+      } catch {}
+    }
+    return {
+      price: nativeData?.price || apiData?.price || 0,
+      title: nativeData?.title || apiData?.title || '',
+      outOfStock: Boolean(nativeData?.outOfStock || apiData?.outOfStock)
+    };
+  }
+
+  function removeStoreLink(p, linkId) {
+    if (!p || !Array.isArray(p.links) || p.links.length <= 1) return;
+    p.links = p.links.filter((l) => l.id !== linkId);
+    if (p.links.length === 1) {
+      const only = p.links[0];
+      p.url = only.url;
+      p.store = only.store;
+      p.outOfStock = Boolean(only.outOfStock);
+      if (only.price > 0) p.currentPrice = only.price;
+      delete p.links;
+    } else {
+      // Update product to best-priced remaining link
+      const best = p.links.filter((l) => l.price > 0 && !l.outOfStock).sort((a, b) => a.price - b.price)[0];
+      if (best) {
+        p.currentPrice = best.price;
+        p.url = best.url;
+        p.store = best.store;
+      }
+    }
+    saveState();
+    renderWatchlist();
+    openDetailSheet(p.id);
+    showToast('Store link removed');
+  }
+
+  function renderDetailStoreLinks(p) {
+    const listEl = $('detailStoreLinksList');
+    const hintEl = $('detailCompareHint');
+    if (!listEl) return;
+    const links = Array.isArray(p.links) && p.links.length
+      ? p.links
+      : [{ id: 'l_0', store: p.store, url: p.url, price: p.currentPrice || 0, outOfStock: Boolean(p.outOfStock) }];
+
+    const validPrices = links.filter((l) => l.price > 0 && !l.outOfStock).map((l) => l.price);
+    const minPrice = validPrices.length ? Math.min(...validPrices) : 0;
+
+    if (hintEl) {
+      hintEl.textContent = links.length > 1 ? `${links.length} stores tracked` : 'Add another store link';
+    }
+
+    listEl.innerHTML = links
+      .map((l) => {
+        const isBest = links.length > 1 && minPrice > 0 && l.price === minPrice && !l.outOfStock;
+        return `
+          <div class="store-link-row">
+            <div class="store-link-info">
+              <span class="store-tag" data-store="${escapeHtml(l.store)}">${escapeHtml(l.store)}</span>
+              <span class="store-link-price">${l.outOfStock ? 'Out of Stock' : l.price > 0 ? formatMoney(l.price) : 'Pending'}</span>
+              ${isBest ? '<span class="best-store-pill">Best Price</span>' : ''}
+            </div>
+            <div class="store-link-actions">
+              <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="icon-btn-sm" title="Open link" aria-label="Open link">↗</a>
+              ${links.length > 1 ? `<button type="button" class="icon-btn-sm" data-remove-link="${escapeHtml(l.id)}" title="Remove link" aria-label="Remove link">✕</button>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    listEl.querySelectorAll('[data-remove-link]').forEach((btn) => {
+      btn.addEventListener('click', () => removeStoreLink(p, btn.dataset.removeLink));
+    });
+  }
+
+  function updateTargetProgress(p) {
+    const wrap = $('detailTargetWrap');
+    const fill = $('detailTargetBarFill');
+    const status = $('detailTargetStatus');
+    if (!wrap || !fill || !status) return;
+    if (!p || !p.targetPrice || p.targetPrice <= 0 || !p.currentPrice || p.currentPrice <= 0) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    if (p.currentPrice <= p.targetPrice) {
+      fill.style.width = '100%';
+      fill.classList.add('hit');
+      status.textContent = `🎯 Target reached! (${formatMoney(p.targetPrice)})`;
+    } else {
+      const start = Math.max(p.originalPrice || p.currentPrice, p.currentPrice);
+      const totalDist = Math.max(1, start - p.targetPrice);
+      const covered = Math.max(0, start - p.currentPrice);
+      const pct = Math.min(95, Math.max(8, Math.round((covered / totalDist) * 100)));
+      fill.style.width = `${pct}%`;
+      fill.classList.remove('hit');
+      status.textContent = `${formatMoney(p.currentPrice - p.targetPrice)} away from target`;
+    }
+  }
+
+  function updateBulkBar() {
+    const bar = $('bulkActionBar');
+    const countEl = $('bulkCountLabel');
+    const btn = $('bulkSelectBtn');
+    if (btn) btn.textContent = bulkSelectMode ? 'Done' : 'Select';
+    if (!bar || !countEl) return;
+    if (!bulkSelectMode) {
+      bar.classList.add('hidden');
+      return;
+    }
+    bar.classList.remove('hidden');
+    countEl.textContent = `${bulkSelectedIds.size} selected`;
+  }
+
+  let editingTagName = null;
+
+  function openEditTagSheet(tagName) {
+    if (!tagName) return;
+    editingTagName = tagName;
+    const input = $('editTagInput');
+    if (input) {
+      input.value = tagName;
+      setTimeout(() => {
+        input.focus();
+        input.select();
+      }, 180);
+    }
+    $('editTagSheetBackdrop')?.classList.remove('hidden');
+  }
+
+  function renameCustomTag(oldName, rawNewName) {
+    const nextName = String(rawNewName || '').trim().slice(0, 28);
+    if (!nextName) {
+      showToast('Enter a valid tag name');
+      return false;
+    }
+    if (nextName === oldName) return true;
+    const duplicate = (state.tags || []).some(
+      (t) => t !== oldName && t.toLowerCase() === nextName.toLowerCase()
+    );
+    if (duplicate) {
+      showToast(`Tag "${nextName}" already exists`);
+      return false;
+    }
+    state.tags = (state.tags || []).map((t) => (t === oldName ? nextName : t));
+    state.products.forEach((item) => {
+      if (Array.isArray(item.tags) && item.tags.includes(oldName)) {
+        item.tags = [...new Set(item.tags.map((t) => (t === oldName ? nextName : t)))];
+      }
+    });
+    if (activeFilter === `tag:${oldName}`) {
+      activeFilter = `tag:${nextName}`;
+    }
+    saveState(true);
+    renderFilterStrip();
+    renderWatchlist();
+    if (!$('tagSheetBackdrop')?.classList.contains('hidden')) {
+      openTagSheet(tagTargetProductId);
+    }
+    showToast(`Renamed tag to "${nextName}"`);
+    return true;
+  }
+
+  function deleteCustomTag(tagName) {
+    if (!tagName) return;
+    state.tags = (state.tags || []).filter((t) => t !== tagName);
+    state.products.forEach((item) => {
+      if (Array.isArray(item.tags)) {
+        item.tags = item.tags.filter((t) => t !== tagName);
+      }
+    });
+    if (activeFilter === `tag:${tagName}`) {
+      activeFilter = 'all';
+    }
+    saveState(true);
+    renderFilterStrip();
+    renderWatchlist();
+    if (!$('tagSheetBackdrop')?.classList.contains('hidden')) {
+      openTagSheet(tagTargetProductId);
+    }
+    showToast(`Deleted tag "${tagName}"`);
+  }
+
   function openTagSheet(productId = null) {
     tagTargetProductId = productId;
-    const p = productId ? state.products.find((x) => x.id === productId) : null;
-    $('tagSheetTitle').textContent = p ? 'Assign Tags' : 'Manage Tags';
+    const isBulk = productId === '__BULK__';
+    const p = !isBulk && productId ? state.products.find((x) => x.id === productId) : null;
+    $('tagSheetTitle').textContent = isBulk ? `Tag ${bulkSelectedIds.size} Products` : p ? 'Assign Tags' : 'Manage Tags';
     const listEl = $('tagManagerList');
     const tags = state.tags || [];
     if (!tags.length) {
@@ -933,26 +1551,32 @@
       listEl.innerHTML = tags
         .map((t) => {
           const isAssigned = p ? Array.isArray(p.tags) && p.tags.includes(t) : false;
-          return `<button type="button" class="chip ${isAssigned ? 'active' : ''}" data-tag-name="${escapeHtml(t)}">${escapeHtml(t)}${p ? (isAssigned ? ' ✓' : '') : ' ✕'}</button>`;
+          return `<button type="button" class="chip ${isAssigned ? 'active' : ''}" data-tag-name="${escapeHtml(t)}">${escapeHtml(t)}${p ? (isAssigned ? ' ✓' : '') : isBulk ? ' +' : ' ✎'}</button>`;
         })
         .join('');
       listEl.querySelectorAll('.chip').forEach((btn) => {
         btn.addEventListener('click', () => {
           const tName = btn.dataset.tagName;
-          if (p) {
+          if (isBulk) {
+            state.products.forEach((item) => {
+              if (bulkSelectedIds.has(item.id)) {
+                if (!Array.isArray(item.tags)) item.tags = [];
+                if (!item.tags.includes(tName)) item.tags.push(tName);
+              }
+            });
+            saveState(true);
+            renderWatchlist();
+            showToast(`Added "${tName}" to ${bulkSelectedIds.size} items`);
+            $('tagSheetBackdrop').classList.add('hidden');
+          } else if (p) {
             if (!Array.isArray(p.tags)) p.tags = [];
             if (p.tags.includes(tName)) p.tags = p.tags.filter((x) => x !== tName);
             else p.tags.push(tName);
-            saveState();
+            saveState(true);
             openTagSheet(p.id);
             renderWatchlist();
           } else {
-            state.tags = state.tags.filter((x) => x !== tName);
-            if (activeFilter === `tag:${tName}`) activeFilter = 'all';
-            saveState();
-            openTagSheet(null);
-            renderFilterStrip();
-            renderWatchlist();
+            openEditTagSheet(tName);
           }
         });
       });
@@ -962,22 +1586,41 @@
 
   // Theme & Dynamic Phone Colors
   let dynamicPalette = null;
+  let nativeSystemDark = null;
   const systemDarkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
   function resolveEffectiveTheme(mode) {
     if (mode === 'system') {
+      if (window.AndroidBridge && typeof window.AndroidBridge.isSystemDark === 'function') {
+        try {
+          return window.AndroidBridge.isSystemDark() ? 'dark' : 'light';
+        } catch {}
+      }
+      if (nativeSystemDark !== null) {
+        return nativeSystemDark ? 'dark' : 'light';
+      }
       return systemDarkQuery && !systemDarkQuery.matches ? 'light' : 'dark';
     }
-    return mode === 'light' ? 'light' : 'dark';
+    return mode === 'amoled' ? 'amoled' : mode === 'light' ? 'light' : 'dark';
   }
+
+  window.setSystemTheme = (isDark) => {
+    nativeSystemDark = Boolean(isDark);
+    if (state.settings.theme === 'system') {
+      applyTheme('system');
+    }
+  };
 
   function applyTheme(mode) {
     const effective = resolveEffectiveTheme(mode);
+    const isDarkLike = effective === 'dark' || effective === 'amoled';
     document.documentElement.setAttribute('data-theme', effective);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.content = effective === 'dark' ? '#0E0E14' : '#FAF7FF';
-    if (window.AndroidBridge && typeof window.AndroidBridge.setTheme === 'function') {
-      window.AndroidBridge.setTheme(effective === 'dark');
+    if (metaTheme) metaTheme.content = effective === 'amoled' ? '#000000' : isDarkLike ? '#0E0E14' : '#FAF7FF';
+    if (window.AndroidBridge && typeof window.AndroidBridge.setThemeMode === 'function') {
+      window.AndroidBridge.setThemeMode(isDarkLike, effective === 'amoled');
+    } else if (window.AndroidBridge && typeof window.AndroidBridge.setTheme === 'function') {
+      window.AndroidBridge.setTheme(isDarkLike);
     }
     if (dynamicPalette) {
       applyDynamicPaletteTokens(dynamicPalette, effective);
@@ -1006,7 +1649,7 @@
 
   function applyDynamicPaletteTokens(palette, theme) {
     const root = document.documentElement.style;
-    if (theme === 'dark') {
+    if (theme === 'dark' || theme === 'amoled') {
       if (palette.darkPrimary) root.setProperty('--primary', palette.darkPrimary);
       if (palette.darkOnPrimary) root.setProperty('--on-primary', palette.darkOnPrimary);
       if (palette.darkPrimaryContainer) root.setProperty('--primary-container', palette.darkPrimaryContainer);
@@ -1104,10 +1747,12 @@
     bottomNav.addEventListener('pointerup', endNavDrag);
     bottomNav.addEventListener('pointercancel', endNavDrag);
 
-    // Swipe / Drag on main content between Watchlist -> Alerts -> Settings
+    // Live Finger-Following Horizontal Swipe between Watchlist <-> Alerts <-> Settings
     const mainEl = $('appMain');
+    const trackEl = $('pagesTrack');
     let touchStartX = 0;
     let touchStartY = 0;
+    let isHorizSwiping = false;
     let ignoreSwipe = false;
 
     mainEl.addEventListener('touchstart', (e) => {
@@ -1116,22 +1761,49 @@
         return;
       }
       ignoreSwipe = false;
-      touchStartX = e.changedTouches[0].clientX;
-      touchStartY = e.changedTouches[0].clientY;
+      isHorizSwiping = false;
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    mainEl.addEventListener('touchmove', (e) => {
+      if (ignoreSwipe || !trackEl) return;
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = e.touches[0].clientY - touchStartY;
+      if (!isHorizSwiping) {
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          isHorizSwiping = true;
+          trackEl.classList.add('dragging');
+        } else if (Math.abs(dy) > 14) {
+          ignoreSwipe = true;
+          return;
+        }
+      }
+      if (isHorizSwiping) {
+        const idx = TABS_ORDER.indexOf(activeTab);
+        const pageW = mainEl.clientWidth || 1;
+        let clampedDx = dx;
+        if ((idx === 0 && dx > 0) || (idx === TABS_ORDER.length - 1 && dx < 0)) {
+          clampedDx = dx * 0.25;
+        }
+        const offsetPx = -(idx * pageW) + clampedDx;
+        trackEl.style.transform = `translate3d(${offsetPx}px, 0, 0)`;
+      }
     }, { passive: true });
 
     mainEl.addEventListener('touchend', (e) => {
-      if (ignoreSwipe) return;
+      if (ignoreSwipe || !isHorizSwiping) return;
       const dx = e.changedTouches[0].clientX - touchStartX;
-      const dy = e.changedTouches[0].clientY - touchStartY;
-      if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-        const idx = tabsOrder.indexOf(activeTab);
-        if (dx < 0 && idx < tabsOrder.length - 1) {
-          switchTab(tabsOrder[idx + 1]);
-        } else if (dx > 0 && idx > 0) {
-          switchTab(tabsOrder[idx - 1]);
-        }
+      const idx = TABS_ORDER.indexOf(activeTab);
+      const threshold = Math.min(68, (mainEl.clientWidth || 360) * 0.18);
+      if (dx < -threshold && idx < TABS_ORDER.length - 1) {
+        switchTab(TABS_ORDER[idx + 1]);
+      } else if (dx > threshold && idx > 0) {
+        switchTab(TABS_ORDER[idx - 1]);
+      } else {
+        switchTab(TABS_ORDER[idx]);
       }
+      isHorizSwiping = false;
     }, { passive: true });
 
     if ('serviceWorker' in navigator) {
@@ -1143,19 +1815,38 @@
     }
 
     $('openAddSheetBtn').addEventListener('click', () => openAddSheet());
-    $('quickPasteTrigger').addEventListener('click', () => openAddSheet());
+    if ($('quickPasteTrigger')) {
+      $('quickPasteTrigger').addEventListener('click', () => openAddSheet());
+    }
     $('closeAddSheetBtn').addEventListener('click', () => addSheet.classList.add('hidden'));
     $('closeDetailSheetBtn').addEventListener('click', () => detailSheet.classList.add('hidden'));
     $('confirmCancelBtn').addEventListener('click', () => {
       pendingDeleteId = null;
+      pendingConfirmAction = null;
       confirmSheet.classList.add('hidden');
     });
     $('confirmDeleteBtn').addEventListener('click', () => {
+      if (typeof pendingConfirmAction === 'function') {
+        const fn = pendingConfirmAction;
+        pendingConfirmAction = null;
+        confirmSheet.classList.add('hidden');
+        fn();
+        return;
+      }
       if (pendingDeleteId) {
-        state.products = state.products.filter((x) => x.id !== pendingDeleteId);
-        saveState();
-        renderWatchlist();
-        showToast('Product removed');
+        const idx = state.products.findIndex((x) => x.id === pendingDeleteId);
+        const removed = idx >= 0 ? state.products[idx] : null;
+        if (removed) {
+          state.products.splice(idx, 1);
+          saveState();
+          renderWatchlist();
+          showUndoToast('Product removed', () => {
+            state.products.splice(Math.min(idx, state.products.length), 0, removed);
+            saveState();
+            renderWatchlist();
+            showToast('Product restored');
+          });
+        }
       }
       pendingDeleteId = null;
       confirmSheet.classList.add('hidden');
@@ -1163,8 +1854,10 @@
 
     const actionsSheet = $('actionsSheetBackdrop');
     const tagSheet = $('tagSheetBackdrop');
+    const editTagSheet = $('editTagSheetBackdrop');
+    const summarySheet = $('summarySheetBackdrop');
 
-    [addSheet, detailSheet, confirmSheet, actionsSheet, tagSheet].forEach((backdrop) => {
+    [addSheet, detailSheet, confirmSheet, actionsSheet, tagSheet, editTagSheet, summarySheet].forEach((backdrop) => {
       if (!backdrop) return;
       backdrop.addEventListener('click', (e) => {
         if (e.target === backdrop) backdrop.classList.add('hidden');
@@ -1173,19 +1866,341 @@
 
     $('closeActionsSheetBtn').addEventListener('click', () => actionsSheet.classList.add('hidden'));
     $('closeTagSheetBtn').addEventListener('click', () => tagSheet.classList.add('hidden'));
-
-    $('productUrl').addEventListener('input', (e) => updateDetectedStore(e.target.value.trim()));
-
-    $('pasteUrlBtn').addEventListener('click', async () => {
-      try {
-        const text = await navigator.clipboard.readText();
-        if (text) {
-          $('productUrl').value = text.trim();
-          updateDetectedStore(text.trim());
-        }
-      } catch {
-        showToast('Clipboard access blocked — paste manually');
+    $('closeEditTagSheetBtn')?.addEventListener('click', () => editTagSheet?.classList.add('hidden'));
+    $('editTagForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!editingTagName) return;
+      if (renameCustomTag(editingTagName, $('editTagInput')?.value)) {
+        editingTagName = null;
+        editTagSheet?.classList.add('hidden');
       }
+    });
+    $('deleteTagBtn')?.addEventListener('click', () => {
+      if (!editingTagName) return;
+      deleteCustomTag(editingTagName);
+      editingTagName = null;
+      editTagSheet?.classList.add('hidden');
+    });
+    if ($('closeSummarySheetBtn')) {
+      $('closeSummarySheetBtn').addEventListener('click', () => summarySheet.classList.add('hidden'));
+    }
+
+    const summaryTrigger = $('summaryCardTrigger');
+    const openSummarySheet = () => {
+      if (!summarySheet) return;
+      const totalValue = state.products.reduce((s, p) => s + (p.currentPrice > 0 ? p.currentPrice : 0), 0);
+      const totalSavings = state.products.reduce((s, p) => {
+        if (p.originalPrice > 0 && p.currentPrice > 0 && p.currentPrice < p.originalPrice) {
+          return s + (p.originalPrice - p.currentPrice);
+        }
+        return s;
+      }, 0);
+      const activeCount = state.products.filter((p) => !p.paused).length;
+      const droppedCount = state.products.filter((p) => p.originalPrice > 0 && p.currentPrice > 0 && p.currentPrice < p.originalPrice).length;
+      const pausedCount = state.products.filter((p) => p.paused).length;
+      $('sumTotalValue').textContent = formatMoney(totalValue);
+      $('sumTotalSavings').textContent = formatMoney(totalSavings);
+      $('sumActiveCount').textContent = String(activeCount);
+      $('sumDroppedCount').textContent = String(droppedCount);
+      $('sumPausedCount').textContent = String(pausedCount);
+      summarySheet.classList.remove('hidden');
+    };
+    if (summaryTrigger) {
+      summaryTrigger.addEventListener('click', openSummarySheet);
+      summaryTrigger.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openSummarySheet();
+        }
+      });
+    }
+
+    if ($('searchInput')) {
+      $('searchInput').addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        renderWatchlist();
+      });
+    }
+
+    wireM3Dropdown('sortDropdown', (val) => {
+      activeSort = val || 'newest';
+      renderWatchlist();
+    });
+
+    if ($('detailOfferInput')) {
+      $('detailOfferInput').addEventListener('input', (e) => {
+        const p = state.products.find((x) => x.id === selectedProductId);
+        if (!p) return;
+        p.offerText = e.target.value;
+        saveState(true);
+        updateEffectivePriceDisplay(p);
+      });
+    }
+
+    if ($('addStoreLinkInput')) {
+      $('addStoreLinkInput').addEventListener('input', (e) => {
+        const cleaned = cleanProductUrl(e.target.value);
+        if (cleaned !== e.target.value && cleaned.startsWith('http')) {
+          e.target.value = cleaned;
+        }
+      });
+    }
+
+    if ($('addStoreLinkForm')) {
+      $('addStoreLinkForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const p = state.products.find((x) => x.id === selectedProductId);
+        if (!p) return;
+        const rawUrl = cleanProductUrl($('addStoreLinkInput').value);
+        if (!rawUrl.startsWith('http')) {
+          showToast('Please paste a valid store link');
+          return;
+        }
+        const dup = findDuplicateProduct(rawUrl);
+        if (dup) {
+          showToast(dup.id === p.id ? 'Store link already added' : 'Already tracking this link on another card');
+          return;
+        }
+
+        let picked = null;
+        if (window.AndroidBridge && typeof window.AndroidBridge.openPricePicker === 'function') {
+          picked = await openPricePickerNative(rawUrl);
+          if (picked && picked.cancelled) return;
+        }
+
+        const finalUrl = (picked && picked.url) ? picked.url : rawUrl;
+        const store = detectStore(finalUrl);
+        let price = (picked && typeof picked.price === 'number' && picked.price > 0) ? picked.price : 0;
+        let candidateTitle = (picked && picked.title) ? picked.title.replace(/^Amazon\.in:\s*/i, '').slice(0, 90) : '';
+        let outOfStock = false;
+
+        if (!price || !candidateTitle) {
+          const quick = await fetchStoreLinkQuick(finalUrl);
+          if (!price) price = quick.price || 0;
+          if (!candidateTitle && quick.title) candidateTitle = quick.title.replace(/^Amazon\.in:\s*/i, '').slice(0, 90);
+          outOfStock = Boolean(quick.outOfStock);
+        }
+        if (!candidateTitle) candidateTitle = guessTitleFromUrl(finalUrl) || '';
+
+        const commitLink = () => {
+          if (!Array.isArray(p.links) || !p.links.length) {
+            p.links = [
+              {
+                id: 'l_0',
+                store: p.store,
+                url: p.url,
+                price: p.currentPrice || 0,
+                outOfStock: Boolean(p.outOfStock),
+                lastCheckedAt: p.lastCheckedAt || Date.now()
+              }
+            ];
+          }
+          p.links.push({
+            id: 'l_' + Date.now(),
+            store,
+            url: finalUrl,
+            price,
+            outOfStock,
+            lastCheckedAt: Date.now()
+          });
+
+          $('addStoreLinkInput').value = '';
+          saveState();
+          renderWatchlist();
+          renderDetailStoreLinks(p);
+          showToast(`${store} link added for comparison`);
+        };
+
+        if (isLikelyDifferentProduct(p.title, candidateTitle)) {
+          openConfirmAction(
+            'Different Product?',
+            `This link looks like a different product ("${candidateTitle}"). Add it to "${p.title}" anyway?`,
+            'Add Anyway',
+            commitLink
+          );
+          return;
+        }
+
+        commitLink();
+      });
+    }
+
+    if ($('detailTargetPriceInput')) {
+      $('detailTargetPriceInput').addEventListener('input', (e) => {
+        const p = state.products.find((x) => x.id === selectedProductId);
+        if (!p) return;
+        p.targetPrice = Math.max(0, Number(e.target.value) || 0);
+        p.targetAlerted = false;
+        saveState(true);
+        updateTargetProgress(p);
+        renderWatchlist();
+      });
+    }
+
+    if ($('editDetailTitleBtn')) {
+      $('editDetailTitleBtn').addEventListener('click', () => {
+        const p = state.products.find((x) => x.id === selectedProductId);
+        const row = $('detailTitleEditRow');
+        const input = $('detailTitleInput');
+        if (!p || !row || !input) return;
+        row.classList.toggle('hidden');
+        if (!row.classList.contains('hidden')) {
+          input.value = p.title || '';
+          input.focus();
+          setTimeout(() => {
+            input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 350);
+        }
+      });
+
+      // Keep input visible when virtual keyboard opens
+      const dtInput = $('detailTitleInput');
+      if (dtInput) {
+        dtInput.addEventListener('focus', () => {
+          setTimeout(() => {
+            dtInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 350);
+        });
+      }
+    }
+
+    if ($('saveDetailTitleBtn')) {
+      $('saveDetailTitleBtn').addEventListener('click', () => {
+        const p = state.products.find((x) => x.id === selectedProductId);
+        const row = $('detailTitleEditRow');
+        const input = $('detailTitleInput');
+        if (!p || !row || !input) return;
+        const next = input.value.trim().slice(0, 90);
+        if (next) {
+          p.title = next;
+          $('detailTitle').textContent = next;
+          saveState();
+          renderWatchlist();
+          showToast('Title updated');
+        }
+        row.classList.add('hidden');
+      });
+    }
+
+    if ($('bulkCancelBtn')) {
+      $('bulkCancelBtn').addEventListener('click', () => {
+        bulkSelectMode = false;
+        bulkSelectedIds.clear();
+        updateBulkBar();
+        renderWatchlist();
+      });
+    }
+
+    if ($('bulkRefreshBtn')) {
+      $('bulkRefreshBtn').addEventListener('click', async () => {
+        if (!bulkSelectedIds.size) return showToast('Select at least 1 product');
+        const targets = state.products.filter((p) => bulkSelectedIds.has(p.id));
+        showToast(`Refreshing ${targets.length} item(s)…`);
+        for (const p of targets) await checkProductPrice(p, false);
+        showToast('Bulk refresh complete');
+      });
+    }
+
+    if ($('bulkPauseBtn')) {
+      $('bulkPauseBtn').addEventListener('click', () => {
+        if (!bulkSelectedIds.size) return showToast('Select at least 1 product');
+        const targets = state.products.filter((p) => bulkSelectedIds.has(p.id));
+        const allPaused = targets.every((p) => p.paused);
+        targets.forEach((p) => { p.paused = !allPaused; });
+        saveState();
+        renderWatchlist();
+        showToast(allPaused ? 'Resumed selected' : 'Paused selected');
+      });
+    }
+
+    if ($('bulkTagBtn')) {
+      $('bulkTagBtn').addEventListener('click', () => {
+        if (!bulkSelectedIds.size) return showToast('Select at least 1 product');
+        openTagSheet('__BULK__');
+      });
+    }
+
+    if ($('bulkDeleteBtn')) {
+      $('bulkDeleteBtn').addEventListener('click', () => {
+        if (!bulkSelectedIds.size) return showToast('Select at least 1 product');
+        const removed = [];
+        state.products = state.products.filter((p, idx) => {
+          if (bulkSelectedIds.has(p.id)) {
+            removed.push({ item: p, idx });
+            return false;
+          }
+          return true;
+        });
+        bulkSelectMode = false;
+        bulkSelectedIds.clear();
+        updateBulkBar();
+        saveState();
+        renderWatchlist();
+        showUndoToast(`Removed ${removed.length} item(s)`, () => {
+          removed.forEach(({ item, idx }) => {
+            state.products.splice(Math.min(idx, state.products.length), 0, item);
+          });
+          saveState();
+          renderWatchlist();
+          showToast('Restored');
+        });
+      });
+    }
+
+    // Overscroll spring bounce (top + bottom rubber-band)
+    const watchlistView = $('view-watchlist');
+    if (watchlistView && productListEl) {
+      let osTouchY = 0;
+      let osActive = false;      // true while finger is in an overscroll zone
+      let osDirection = 0;       // 1 = top overscroll, -1 = bottom overscroll
+
+      watchlistView.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        osTouchY = e.touches[0].clientY;
+        osActive = false;
+        osDirection = 0;
+        productListEl.classList.add('os-bouncing');
+      }, { passive: true });
+
+      watchlistView.addEventListener('touchmove', (e) => {
+        if (!e.touches.length) return;
+        const dy = e.touches[0].clientY - osTouchY;
+        const st = watchlistView.scrollTop;
+        const atTop = st <= 0 && dy > 0;
+        const atBottom = st + watchlistView.clientHeight >= watchlistView.scrollHeight && dy < 0;
+
+        if (atTop || atBottom) {
+          osActive = true;
+          osDirection = atTop ? 1 : -1;
+          // Damped rubber-band: diminishing returns beyond ~60px
+          const raw = Math.abs(dy);
+          const damped = Math.round(Math.pow(raw, 0.72) * 0.65) * osDirection;
+          const clamped = Math.max(-60, Math.min(60, damped));
+          productListEl.style.transform = `translate3d(0, ${clamped}px, 0)`;
+        } else if (osActive) {
+          // Finger scrolled back into content — snap back
+          osActive = false;
+          productListEl.classList.remove('os-bouncing');
+          productListEl.style.transform = '';
+        }
+      }, { passive: true });
+
+      const springBack = () => {
+        osActive = false;
+        osDirection = 0;
+        productListEl.classList.remove('os-bouncing');
+        productListEl.style.transform = '';
+      };
+      watchlistView.addEventListener('touchend', springBack, { passive: true });
+      watchlistView.addEventListener('touchcancel', springBack, { passive: true });
+    }
+
+    $('productUrl').addEventListener('input', (e) => {
+      const cleaned = cleanProductUrl(e.target.value);
+      if (cleaned !== e.target.value && cleaned.startsWith('http')) {
+        e.target.value = cleaned;
+      }
+      updateDetectedStore(cleaned);
     });
 
     document.querySelectorAll('.freq-option').forEach((btn) => {
@@ -1197,7 +2212,11 @@
     $('addProductForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const editId = $('editProductId').value;
-      const url = $('productUrl').value.trim();
+      const url = cleanProductUrl($('productUrl').value);
+      if (!url.startsWith('http')) {
+        showToast('Please paste a valid product link');
+        return;
+      }
       const store = detectStore(url);
       const guessedTitle = guessTitleFromUrl(url) || `Tracked Product on ${store}`;
       const now = Date.now();
@@ -1210,9 +2229,18 @@
           existing.store = store;
           existing.intervalDays = selectedDays;
           existing.nextCheckAt = now + intervalMs;
+          existing.tags = [...addSheetSelectedTags];
+          renderFilterStrip();
           showToast('Tracker updated');
         }
       } else {
+        const duplicate = findDuplicateProduct(url);
+        if (duplicate) {
+          addSheet.classList.add('hidden');
+          openDetailSheet(duplicate.id);
+          showToast('Already tracking this product');
+          return;
+        }
         addSheet.classList.add('hidden');
         let picked = null;
         if (window.AndroidBridge && typeof window.AndroidBridge.openPricePicker === 'function') {
@@ -1227,6 +2255,19 @@
           : guessedTitle;
         const finalPrice = (picked && typeof picked.price === 'number' && picked.price > 0) ? picked.price : 0;
         const finalImage = (picked && picked.image) ? picked.image : '';
+
+        let finalTags = [...addSheetSelectedTags];
+        if (!finalTags.length) {
+          const detected = autoDetectTag(finalTitle, finalUrl);
+          if (detected) finalTags = [detected];
+        }
+        if (finalTags.length) {
+          if (!Array.isArray(state.tags)) state.tags = [];
+          finalTags.forEach((t) => {
+            if (!state.tags.includes(t)) state.tags.push(t);
+          });
+          renderFilterStrip();
+        }
 
         const newProduct = {
           id: 'p_' + now,
@@ -1243,7 +2284,7 @@
           nextCheckAt: now + intervalMs,
           history: finalPrice > 0 ? [{ t: now, p: finalPrice }] : [],
           watchLog: finalPrice > 0 ? [{ type: 'first', price: finalPrice, ts: now }] : [],
-          tags: [],
+          tags: finalTags,
           pinned: false,
           paused: false,
           note: ''
@@ -1377,11 +2418,20 @@
 
     $('actDelete').addEventListener('click', () => {
       actionsSheet.classList.add('hidden');
-      state.products = state.products.filter((x) => x.id !== selectedProductId);
-      saveState();
-      detailSheet.classList.add('hidden');
-      renderWatchlist();
-      showToast('Tracker removed');
+      const idx = state.products.findIndex((x) => x.id === selectedProductId);
+      const removed = idx >= 0 ? state.products[idx] : null;
+      if (removed) {
+        state.products.splice(idx, 1);
+        saveState();
+        detailSheet.classList.add('hidden');
+        renderWatchlist();
+        showUndoToast('Tracker removed', () => {
+          state.products.splice(Math.min(idx, state.products.length), 0, removed);
+          saveState();
+          renderWatchlist();
+          showToast('Tracker restored');
+        });
+      }
     });
 
     $('newTagForm').addEventListener('submit', (e) => {
@@ -1430,7 +2480,7 @@
       if (e.target === profileSheet) profileSheet.classList.add('hidden');
     });
 
-    $('profileForm').addEventListener('submit', (e) => {
+    $('profileForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const phone = $('profilePhoneInput').value.trim();
       const name = $('profileNameInput').value.trim();
@@ -1444,10 +2494,12 @@
         state = loadState();
       }
       initSettings();
+      renderFilterStrip();
       renderWatchlist();
       renderAlerts();
       profileSheet.classList.add('hidden');
       showToast(`Signed in as ${name || phone}`);
+      await cloudRestore(true);
     });
 
     $('logoutProfileBtn').addEventListener('click', () => {
@@ -1468,8 +2520,15 @@
         el.classList.remove('open');
         const menu = el.querySelector('.m3-menu');
         const btn = el.querySelector('.m3-select-btn');
-        if (menu) menu.classList.add('hidden');
         if (btn) btn.setAttribute('aria-expanded', 'false');
+        if (menu && !menu.classList.contains('hidden') && !menu.classList.contains('closing')) {
+          menu.classList.add('closing');
+          clearTimeout(menu.__closeTimer);
+          menu.__closeTimer = setTimeout(() => {
+            menu.classList.remove('closing');
+            menu.classList.add('hidden');
+          }, 155);
+        }
       });
     }
 
@@ -1483,8 +2542,9 @@
         const wasOpen = wrap.classList.contains('open');
         closeAllM3Menus();
         if (!wasOpen) {
+          clearTimeout(menu.__closeTimer);
+          menu.classList.remove('closing', 'hidden');
           wrap.classList.add('open');
-          menu.classList.remove('hidden');
           btn.setAttribute('aria-expanded', 'true');
         }
       });
@@ -1550,6 +2610,83 @@
       saveState();
     });
 
+    const BACKUP_API = location.protocol === 'https:'
+      ? '/api/backup'
+      : 'https://price-tracker-chi-two.vercel.app/api/backup';
+
+    async function cloudBackup(silent = false) {
+      if (!activeProfile || !activeProfile.phone) {
+        if (!silent) {
+          showToast('Sign in with your mobile number first');
+          $('openProfileBtn').click();
+        }
+        return;
+      }
+      try {
+        if (!silent) $('cloudBackupBtn').textContent = 'Saving…';
+        const res = await fetch(BACKUP_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phone: activeProfile.phone,
+            name: activeProfile.name || '',
+            payload: state
+          })
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        if (!silent) {
+          $('cloudBackupDesc').textContent = `Backed up (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+          showToast('Cloud backup saved!');
+        }
+      } catch {
+        if (!silent) showToast('Cloud backup failed');
+      } finally {
+        $('cloudBackupBtn').textContent = 'Backup';
+      }
+    }
+
+    async function cloudRestore(silent = false) {
+      if (!activeProfile || !activeProfile.phone) {
+        if (!silent) {
+          showToast('Sign in with your mobile number first');
+          $('openProfileBtn').click();
+        }
+        return;
+      }
+      try {
+        if (!silent) $('cloudRestoreBtn').textContent = 'Loading…';
+        const res = await fetch(`${BACKUP_API}?phone=${encodeURIComponent(activeProfile.phone)}`, { cache: 'no-store' });
+        if (res.status === 404) {
+          if (!silent) showToast('No cloud backup found for this number');
+          return;
+        }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && data.found && data.payload && Array.isArray(data.payload.products)) {
+          state = {
+            settings: { ...DEFAULT_SETTINGS, ...(data.payload.settings || {}) },
+            tags: Array.isArray(data.payload.tags) ? data.payload.tags : state.tags,
+            products: data.payload.products,
+            alerts: Array.isArray(data.payload.alerts) ? data.payload.alerts : []
+          };
+          saveState(true);
+          initSettings();
+          renderFilterStrip();
+          renderWatchlist();
+          renderAlerts();
+          $('cloudBackupDesc').textContent = `Restored ${state.products.length} products from cloud`;
+          showToast(`Restored ${state.products.length} products from cloud!`);
+        }
+      } catch {
+        if (!silent) showToast('Cloud restore failed');
+      } finally {
+        $('cloudRestoreBtn').textContent = 'Restore';
+      }
+    }
+
+    $('cloudBackupBtn').addEventListener('click', () => cloudBackup(false));
+    $('cloudRestoreBtn').addEventListener('click', () => cloudRestore(false));
+
     $('exportDataBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1576,7 +2713,7 @@
               products: parsed.products,
               alerts: Array.isArray(parsed.alerts) ? parsed.alerts : []
             };
-            saveState();
+            saveState(true);
             initSettings();
             renderFilterStrip();
             renderWatchlist();
@@ -1620,24 +2757,42 @@
     }
   }
 
-  $('updateNowBtn').addEventListener('click', () => {
+  window.__onUpdateProgress = (pct) => {
+    $('updateNowBtn').textContent = `Downloading ${pct}%`;
+  };
+  window.__onUpdateReady = () => {
     $('updateSheetBackdrop').classList.add('hidden');
-    if (location.protocol === 'file:' && pendingUpdateData?.apkUrl) {
+    $('updateNowBtn').textContent = 'Update Now';
+    $('updateNowBtn').disabled = false;
+  };
+  window.__onUpdateError = () => {
+    $('updateNowBtn').textContent = 'Update Now';
+    $('updateNowBtn').disabled = false;
+    showToast('Download failed — try again');
+  };
+
+  $('updateNowBtn').addEventListener('click', () => {
+    if (window.AndroidBridge && typeof window.AndroidBridge.downloadAndInstallUpdate === 'function' && pendingUpdateData?.apkUrl) {
+      $('updateNowBtn').disabled = true;
+      $('updateNowBtn').textContent = 'Downloading…';
+      window.AndroidBridge.downloadAndInstallUpdate(pendingUpdateData.apkUrl);
+    } else if (location.protocol === 'file:' && pendingUpdateData?.apkUrl) {
+      $('updateSheetBackdrop').classList.add('hidden');
       window.location.href = pendingUpdateData.apkUrl;
     } else {
+      $('updateSheetBackdrop').classList.add('hidden');
       window.location.reload();
     }
   });
 
-  // Background Check Scheduler (runs while app is open)
+  // Background Check Scheduler (runs while app is open — only re-renders when a due check runs)
   setInterval(() => {
     const now = Date.now();
     state.products.forEach((p) => {
-      if (p.nextCheckAt <= now) {
+      if (!p.paused && p.nextCheckAt <= now) {
         checkProductPrice(p, false);
       }
     });
-    renderWatchlist();
   }, 30000);
 
   // Register Service Worker
@@ -1651,13 +2806,63 @@
   // Native Android Share-to-PricePulse hook
   window.handleSharedUrl = (sharedUrl) => {
     if (!sharedUrl) return;
+    const cleaned = cleanProductUrl(sharedUrl);
     switchTab('watchlist');
     openAddSheet();
-    $('productUrl').value = sharedUrl.trim();
-    updateDetectedStore(sharedUrl.trim());
+    $('productUrl').value = cleaned;
+    updateDetectedStore(cleaned);
   };
 
+  window.handleAndroidBack = () => {
+    const modals = [
+      'updateSheetBackdrop',
+      'confirmSheetBackdrop',
+      'editTagSheetBackdrop',
+      'tagSheetBackdrop',
+      'actionsSheetBackdrop',
+      'profileSheetBackdrop',
+      'summarySheetBackdrop',
+      'addSheetBackdrop',
+      'detailSheetBackdrop'
+    ];
+    for (const id of modals) {
+      const el = $(id);
+      if (el && !el.classList.contains('hidden')) {
+        el.classList.add('hidden');
+        if (id === 'confirmSheetBackdrop') {
+          pendingDeleteId = null;
+          pendingConfirmAction = null;
+        }
+        return true;
+      }
+    }
+    if (bulkSelectMode) {
+      bulkSelectMode = false;
+      bulkSelectedIds.clear();
+      updateBulkBar();
+      renderWatchlist();
+      return true;
+    }
+    if (activeTab !== 'watchlist') {
+      switchTab('watchlist');
+      return true;
+    }
+    return false;
+  };
+
+  // M3 Expressive tap press feedback (ensures quick mobile taps visibly morph & spring)
+  document.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('.btn, .chip, .nav-item, .nav-fab, .icon-btn-sm, .view-btn, .m3-select-btn, .pill-toggle');
+    if (!btn || btn.disabled) return;
+    btn.classList.add('is-pressed');
+    clearTimeout(btn.__pressTimer);
+    btn.__pressTimer = setTimeout(() => btn.classList.remove('is-pressed'), 140);
+  }, { passive: true });
+
   // Boot
+  if (window.AndroidBridge) {
+    document.body.classList.add('is-native-app');
+  }
   initSettings();
   bindEvents();
   updateNotifUI();
@@ -1666,4 +2871,10 @@
   renderAlerts();
   if ($('appVersionLabel')) $('appVersionLabel').textContent = `Version ${APP_VERSION_NAME}`;
   setTimeout(() => checkForAppUpdate(false), 2000);
+  setTimeout(syncFromCloud, 800);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) syncFromCloud();
+  });
+  window.addEventListener('focus', syncFromCloud);
+  setInterval(syncFromCloud, 2500);
 })();

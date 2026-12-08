@@ -5,3 +5,4 @@ android-app/build/
 android-app/assets/
 android-app/debug.keystore
 vercel-deploy/
+*.p12

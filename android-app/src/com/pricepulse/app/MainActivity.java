@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
 
         createNotificationChannel();
         requestNotifPermissionIfNeeded();
+        PriceCheckJobService.ensureScheduled(this);
 
         boolean systemDark = isSystemDarkMode();
         webView = new WebView(this);
@@ -273,6 +274,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isIgnoringBatteryOptimizations() {
+        try {
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Lets PricePulse run its price checks while closed (OnePlus/Xiaomi/Oppo kill them otherwise). */
+    @SuppressLint("BatteryLife")
+    private void openBatteryOptimizationSettings() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception ignored) {}
+        }
+    }
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
@@ -443,21 +467,25 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void syncWatchlist(String json) {
             try {
-                getSharedPreferences("pricepulse_bg", MODE_PRIVATE)
-                    .edit()
-                    .putString("watchlist_json", json)
-                    .apply();
-                android.app.job.JobScheduler js = getSystemService(android.app.job.JobScheduler.class);
-                if (js != null && js.getPendingJob(901) == null) {
-                    android.content.ComponentName cn = new android.content.ComponentName(MainActivity.this, PriceCheckJobService.class);
-                    android.app.job.JobInfo info = new android.app.job.JobInfo.Builder(901, cn)
-                        .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
-                        .setPeriodic(2 * 60 * 60 * 1000L)
-                        .setPersisted(true)
-                        .build();
-                    js.schedule(info);
-                }
+                PriceCheckJobService.storeWatchlistFromApp(MainActivity.this, json);
+                PriceCheckJobService.ensureScheduled(MainActivity.this);
             } catch (Exception ignored) {}
+        }
+
+        /** Prices + alerts found by the background job while the app was closed. */
+        @JavascriptInterface
+        public String consumeBackgroundUpdates() {
+            return PriceCheckJobService.consumeUpdates(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean isBackgroundRestricted() {
+            return !isIgnoringBatteryOptimizations();
+        }
+
+        @JavascriptInterface
+        public void requestBackgroundAccess() {
+            runOnUiThread(() -> openBatteryOptimizationSettings());
         }
 
         @JavascriptInterface
@@ -646,62 +674,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void notify(String title, String body, String productId) {
-            int notifId = (productId != null && !productId.isEmpty())
-                ? (productId.hashCode() & 0x7fffffff)
-                : (int) (System.currentTimeMillis() & 0x7fffffff);
-
-            Intent viewIntent = new Intent(MainActivity.this, MainActivity.class);
-            viewIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            viewIntent.putExtra("notif_action", "view");
-            viewIntent.putExtra("product_id", productId != null ? productId : "");
-            PendingIntent viewPi = PendingIntent.getActivity(
-                MainActivity.this,
-                notifId + 1,
-                viewIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-            );
-
-            Intent ignoreIntent = new Intent(MainActivity.this, NotificationActionReceiver.class);
-            ignoreIntent.putExtra("notif_id", notifId);
-            ignoreIntent.putExtra("notif_action", "ignore");
-            PendingIntent ignorePi = PendingIntent.getBroadcast(
-                MainActivity.this,
-                notifId + 2,
-                ignoreIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-            );
-
-            Intent muteIntent = new Intent(MainActivity.this, NotificationActionReceiver.class);
-            muteIntent.putExtra("notif_id", notifId);
-            muteIntent.putExtra("notif_action", "mute");
-            muteIntent.putExtra("product_id", productId != null ? productId : "");
-            PendingIntent mutePi = PendingIntent.getBroadcast(
-                MainActivity.this,
-                notifId + 3,
-                muteIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-            );
-
-            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? new Notification.Builder(MainActivity.this, CHANNEL_ID)
-                : new Notification.Builder(MainActivity.this);
-
-            Notification notif = builder
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(new Notification.BigTextStyle().bigText(body))
-                .setContentIntent(viewPi)
-                .addAction(new Notification.Action.Builder(null, "View", viewPi).build())
-                .addAction(new Notification.Action.Builder(null, "Ignore", ignorePi).build())
-                .addAction(new Notification.Action.Builder(null, "Mute", mutePi).build())
-                .setAutoCancel(true)
-                .build();
-
-            NotificationManager manager = getSystemService(NotificationManager.class);
-            if (manager != null) {
-                manager.notify(notifId, notif);
-            }
+            PriceFetcher.showPriceNotification(MainActivity.this, title, body, productId);
         }
     }
 }

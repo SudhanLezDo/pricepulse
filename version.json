@@ -1,6 +1,6 @@
 {
-  "versionCode": 53,
-  "versionName": "1.0.52",
-  "notes": "Frosted floating navigation bar matching PulseBrowser (live blur, light tint, hairline edge).",
+  "versionCode": 54,
+  "versionName": "1.0.53",
+  "notes": "New premium app logo. Price-drop alerts now arrive in the background without opening the app (stronger background price checks, all store links, target price, retry after 3h).",
   "apkUrl": "https://price-tracker-chi-two.vercel.app/PricePulse.apk"
 }

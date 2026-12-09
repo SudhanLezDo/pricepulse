@@ -1,8 +1,8 @@
 (() => {
   const STORAGE_KEY = 'pricepulse_state_v1';
   const PROFILE_KEY = 'pricepulse_active_profile';
-  const APP_VERSION_CODE = 53;
-  const APP_VERSION_NAME = '1.0.52';
+  const APP_VERSION_CODE = 54;
+  const APP_VERSION_NAME = '1.0.53';
   const UPDATE_MANIFEST_URL = 'https://price-tracker-chi-two.vercel.app/version.json';
 
   const DEFAULT_SETTINGS = {
@@ -418,6 +418,49 @@
     sendOSNotification(title, desc, product.url, product.id);
     saveState();
     renderAlerts();
+  }
+
+  // Merge prices + alerts the Android background job found while the app was closed.
+  // The job already posted the OS notification, so alerts are only added in-app here
+  // (this also stops the app from re-detecting the same drop and notifying twice).
+  function mergeBackgroundUpdates() {
+    if (!window.AndroidBridge || typeof window.AndroidBridge.consumeBackgroundUpdates !== 'function') return false;
+    let data;
+    try {
+      data = JSON.parse(window.AndroidBridge.consumeBackgroundUpdates() || '{}');
+    } catch (e) {
+      return false;
+    }
+    let changed = false;
+    const fields = ['currentPrice', 'url', 'store', 'links', 'history', 'watchLog', 'lastCheckedAt', 'nextCheckAt', 'targetAlerted', 'checkCount'];
+    (data.watchlist || []).forEach((bg) => {
+      const local = state.products.find((p) => p.id === bg.id);
+      if (!local || !(bg.lastCheckedAt > (local.lastCheckedAt || 0))) return;
+      fields.forEach((k) => {
+        if (bg[k] !== undefined) local[k] = bg[k];
+      });
+      changed = true;
+    });
+    (data.alerts || []).forEach((a) => {
+      if (state.alerts.some((x) => x.productId === a.productId && x.createdAt === a.createdAt)) return;
+      state.alerts.unshift({
+        id: 'a_' + a.createdAt + '_bg',
+        productId: a.productId,
+        price: a.price,
+        title: a.title,
+        desc: a.desc,
+        createdAt: a.createdAt,
+        unread: true
+      });
+      changed = true;
+    });
+    if (changed) {
+      state.alerts.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
+      saveState();
+      renderWatchlist();
+      renderAlerts();
+    }
+    return changed;
   }
 
   // Native Android On-Device Price Fetch
@@ -2867,13 +2910,34 @@
   bindEvents();
   updateNotifUI();
   renderFilterStrip();
+  mergeBackgroundUpdates();
   renderWatchlist();
   renderAlerts();
+  // Phones like OnePlus / Xiaomi / Oppo stop background checks unless battery optimisation is off.
+  // Ask once, after the user has something to track.
+  setTimeout(() => {
+    try {
+      if (
+        window.AndroidBridge &&
+        typeof window.AndroidBridge.isBackgroundRestricted === 'function' &&
+        state.products.length > 0 &&
+        !localStorage.getItem('pp_bg_access_asked') &&
+        window.AndroidBridge.isBackgroundRestricted()
+      ) {
+        localStorage.setItem('pp_bg_access_asked', '1');
+        showToast('Allow PricePulse to run in background for price-drop alerts');
+        setTimeout(() => window.AndroidBridge.requestBackgroundAccess(), 1200);
+      }
+    } catch (e) {}
+  }, 3500);
   if ($('appVersionLabel')) $('appVersionLabel').textContent = `Version ${APP_VERSION_NAME}`;
   setTimeout(() => checkForAppUpdate(false), 2000);
   setTimeout(syncFromCloud, 800);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) syncFromCloud();
+    if (!document.hidden) {
+      mergeBackgroundUpdates();
+      syncFromCloud();
+    }
   });
   window.addEventListener('focus', syncFromCloud);
   setInterval(syncFromCloud, 2500);

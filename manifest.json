@@ -4,7 +4,7 @@
   "description": "Track product prices across Amazon, Flipkart, and any e-commerce store with instant price-drop alerts.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#090A0F",
+  "background_color": "#121215",
   "theme_color": "#090A0F",
   "orientation": "portrait",
   "icons": [

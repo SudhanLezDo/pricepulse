@@ -43,6 +43,7 @@ javac --release 11 \
   "$SCRIPT_DIR/src/com/pricepulse/app/NotificationActionReceiver.java" \
   "$SCRIPT_DIR/src/com/pricepulse/app/PricePickerActivity.java" \
   "$SCRIPT_DIR/src/com/pricepulse/app/PriceCheckJobService.java" \
+  "$SCRIPT_DIR/src/com/pricepulse/app/PriceFetcher.java" \
   "$SCRIPT_DIR/src/com/pricepulse/app/ApkFileProvider.java"
 
 echo "⚙️ Converting bytecode to DEX with d8..."

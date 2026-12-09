@@ -1,7 +1,7 @@
 # Price Plus (PricePulse) — Project Context & Changelog
 
 ## Overview
-- **Current Version:** `v1.0.53` (build `54`)
+- **Current Version:** `v1.0.54` (build `55`)
 - **Live Web / OTA URL:** `https://price-tracker-chi-two.vercel.app`
 - **Purpose:** Personal price tracker web app + signed Android WebView APK (`android-app/PricePulse.apk`).
 
@@ -20,6 +20,7 @@
 - Supports Dark, Light, and Pure AMOLED themes.
 
 ## Recent Changes
+- **v1.0.54 (build 55):** In-app header logo (`.brand-logo` in `index.html` + `styles.css`) now uses the new premium price-tag logo instead of the old trend-arrow.
 - **v1.0.53 (build 54):** Premium logo (charcoal tile, emerald→cyan→violet glowing price tag + pulse line; `res/drawable/ic_launcher_*.xml`, monochrome layer, `ic_stat_notify` notification icon, `icon.svg`). Background alerts fixed: `PriceFetcher.java` shares the foreground fetch (browser headers + `/api/price` fallback) with `PriceCheckJobService` (hourly job, all store links, target price, 3h retry on failure, rescheduled on launch). Job results go to prefs `watchlist_json` + `bg_alerts_json`; `app.js` `mergeBackgroundUpdates()` pulls them in on open/resume (no duplicate notification). One-time battery-optimisation prompt (`requestBackgroundAccess`).
 - **v1.0.52 (build 53):** Floating pill bottom nav uses the PulseBrowser frosted-bar recipe: `color-mix(--surface-high 52% dark / 58% light, transparent)`, `backdrop-filter: blur(24px) saturate(170%)`, 0.7px hairline rim (`--frost-rim`), no drop shadow (`styles.css`, end of file). The `+` FAB keeps its primary-container colour.
 - **v1.0.51 (build 52):** Restored Material 3 Expressive floating pill navigation bar.

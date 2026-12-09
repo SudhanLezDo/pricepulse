@@ -1,8 +1,8 @@
 (() => {
   const STORAGE_KEY = 'pricepulse_state_v1';
   const PROFILE_KEY = 'pricepulse_active_profile';
-  const APP_VERSION_CODE = 54;
-  const APP_VERSION_NAME = '1.0.53';
+  const APP_VERSION_CODE = 55;
+  const APP_VERSION_NAME = '1.0.54';
   const UPDATE_MANIFEST_URL = 'https://price-tracker-chi-two.vercel.app/version.json';
 
   const DEFAULT_SETTINGS = {

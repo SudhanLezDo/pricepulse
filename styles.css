@@ -274,12 +274,12 @@ body.is-native-app .bottom-sheet {
 .brand-logo {
   width: 42px;
   height: 42px;
-  border-radius: 16px;
-  background: linear-gradient(135deg, var(--primary-container) 0%, var(--primary) 100%);
+  border-radius: 14px;
+  background: #121215;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  color: var(--on-primary);
-  box-shadow: 0 6px 18px rgba(94, 63, 190, 0.35);
+  box-shadow: 0 6px 18px rgba(34, 211, 238, 0.18), inset 0 0 0 0.7px rgba(255, 255, 255, 0.08);
   transition: border-radius 0.25s var(--spring), transform 0.25s var(--spring);
 }
 
@@ -289,8 +289,9 @@ body.is-native-app .bottom-sheet {
 }
 
 .brand-logo svg {
-  width: 21px;
-  height: 21px;
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .brand-title {

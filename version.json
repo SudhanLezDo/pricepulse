@@ -1,6 +1,6 @@
 {
-  "versionCode": 54,
-  "versionName": "1.0.53",
-  "notes": "New premium app logo. Price-drop alerts now arrive in the background without opening the app (stronger background price checks, all store links, target price, retry after 3h).",
+  "versionCode": 55,
+  "versionName": "1.0.54",
+  "notes": "New premium logo now also shown inside the app header.",
   "apkUrl": "https://price-tracker-chi-two.vercel.app/PricePulse.apk"
 }

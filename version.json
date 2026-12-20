@@ -1,6 +1,6 @@
 {
-  "versionCode": 55,
-  "versionName": "1.0.54",
-  "notes": "New premium logo now also shown inside the app header.",
+  "versionCode": 56,
+  "versionName": "1.0.55",
+  "notes": "Smoother Material 3 Expressive motion: cards, pop-ups, numbers and the price chart now move with real springs.",
   "apkUrl": "https://price-tracker-chi-two.vercel.app/PricePulse.apk"
 }

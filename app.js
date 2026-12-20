@@ -1,8 +1,154 @@
+/* ===== Material 3 Expressive motion (same block in PricePulse and SoundPulse, keep them identical) =====
+   Springs for anything that moves, short fades for anything that only appears. Nothing loops, and Android's
+   "Remove animations" setting turns all of it off. The curves live in styles.css (--spring-*). */
+const Motion = (() => {
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const curve = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || 'ease-out';
+  const still = () => calm.matches || document.hidden;
+
+  function play(el, frames, name, duration, delay = 0) {
+    if (still() || !el.animate) return null;
+    return el.animate(frames, { duration, delay, easing: curve(name), fill: 'backwards' });
+  }
+
+  /** Sheets, toasts and bars that are hidden with `.hidden` first play their way out (CSS: `.leaving`). */
+  function exits(selector, ms = 260) {
+    document.querySelectorAll(selector).forEach((el) => {
+      let was = el.classList.contains('hidden');
+      let timer = 0;
+      new MutationObserver(() => {
+        const now = el.classList.contains('hidden');
+        if (now === was) return;
+        was = now;
+        clearTimeout(timer);
+        if (now && !still()) {
+          el.classList.add('leaving');
+          timer = setTimeout(() => el.classList.remove('leaving'), ms);
+        } else {
+          el.classList.remove('leaving');
+        }
+      }).observe(el, { attributes: true, attributeFilter: ['class'] });
+    });
+  }
+
+  /** The parts of a page come up into place one after another, once, the first time the page is shown. */
+  const arrived = new WeakSet();
+  function arrive(box) {
+    if (!box || arrived.has(box)) return;
+    arrived.add(box);
+    [...box.children].filter((el) => el.offsetParent).slice(0, 10).forEach((el, i) => {
+      play(el, [{ transform: 'translateY(36px) scale(0.95)' }, { transform: 'none' }], '--spring-slow-spatial', 600, i * 45);
+      play(el, [{ opacity: 0 }, {}], '--spring-default-effects', 220, i * 45);
+    });
+  }
+
+  /** Call before a list is rebuilt, then call the result after: kept rows spring to their new place, new ones pop in,
+      removed ones shrink away. */
+  function list(box, rows, key) {
+    const at = (el, b) => { const r = el.getBoundingClientRect(); return { x: r.left - b.left, y: r.top - b.top, w: r.width, h: r.height, top: r.top, bottom: r.bottom }; };
+    const seen = (r) => r.bottom > 0 && r.top < innerHeight;
+    const b0 = box.getBoundingClientRect();
+    const before = new Map([...box.querySelectorAll(rows)].map((el) => [el.dataset[key], { el, r: at(el, b0) }]));
+    return () => {
+      if (still() || !box.offsetParent) return;
+      const b1 = box.getBoundingClientRect();
+      const now = [...box.querySelectorAll(rows)].map((el) => ({ el, r: at(el, b1), old: before.get(el.dataset[key]) }));
+      let order = 0;
+      now.forEach(({ el, r, old }) => {
+        before.delete(el.dataset[key]);
+        if (old) {
+          const dx = old.r.x - r.x;
+          const dy = old.r.y - r.y;
+          if ((Math.abs(dx) > 1 || Math.abs(dy) > 1) && (seen(r) || seen(old.r))) {
+            play(el, [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], '--spring-default-spatial', 500);
+          }
+        } else if (seen(r)) {
+          const wait = Math.min(order++, 8) * 45;
+          play(el, [{ transform: 'translateY(28px) scale(0.92)' }, { transform: 'none' }], '--spring-default-spatial', 500, wait);
+          play(el, [{ opacity: 0 }, {}], '--spring-default-effects', 200, wait);
+        }
+      });
+      [...before.values()].filter(({ r }) => seen(r)).slice(0, 6).forEach(({ el, r }) => {
+        const ghost = el.cloneNode(true);
+        ghost.className += ' motion-ghost';
+        Object.assign(ghost.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+        ghost.setAttribute('aria-hidden', 'true');
+        box.appendChild(ghost);
+        const a = play(ghost, [{ transform: 'none', opacity: 1 }, { transform: 'scale(0.86)', opacity: 0 }], '--spring-default-effects', 200);
+        if (a) a.onfinish = a.oncancel = () => ghost.remove(); else ghost.remove();
+      });
+    };
+  }
+
+  /** Only the characters that changed roll: up for more, down for less. Very fast changes (a dragged slider) just show. */
+  const number = (s) => { const m = String(s).replace(/[−–]/g, '-').match(/-?\d[\d,]*\.?\d*/); return m ? Number(m[0].replace(/,/g, '')) : 0; };
+  function roll(el, value, about = '') {
+    const text = String(value);
+    const old = el.__roll;
+    const t = performance.now();
+    if (old && old.text === text && old.about === about) return;
+    el.__roll = { text, about, t };
+    clearTimeout(el.__rollEnd);
+    if (!old || old.about !== about || t - old.t < 90 || still() || !el.offsetParent) { el.textContent = text; return; }
+    const from = number(text) >= number(old.text) ? 1 : -1;
+    const shift = old.text.length - text.length;
+    el.textContent = '';
+    [...text].forEach((c, i) => {
+      if (c === old.text[i + shift]) { el.append(c); return; }
+      const s = document.createElement('span');
+      s.className = 'motion-char';
+      s.textContent = c;
+      el.append(s);
+      play(s, [{ transform: `translateY(${from * 70}%)` }, { transform: 'none' }], '--spring-fast-spatial', 350);
+      play(s, [{ opacity: 0 }, {}], '--spring-fast-effects', 150);
+    });
+    el.__rollEnd = setTimeout(() => { el.textContent = text; }, 380);
+  }
+
+  /** A quick bounce when something changes: a badge, the power sign, a tab that was chosen. */
+  function bump(el, turn = -14, size = 0.28) {
+    if (el) play(el, [{ transform: `scale(${1 + size}) rotate(${turn}deg)` }, { transform: 'none' }], '--spring-bouncy', 600);
+  }
+
+  /** A range slider springs to [to] instead of jumping (presets, buttons, volume keys). Only the picture moves. */
+  function slide(input, to) {
+    slideStop(input);
+    let x = Number(input.value);
+    const target = Number(to);
+    const span = Number(input.max) - Number(input.min) || 1;
+    if (still() || input.classList.contains('is-grabbed') || !input.offsetParent || Math.abs(target - x) < span * 0.015) { input.value = target; return; }
+    const step = input.step;
+    let v = 0;
+    let last = 0;
+    const run = { frame: 0, end: () => { cancelAnimationFrame(run.frame); input.step = step; input.__slide = null; } };
+    input.__slide = run;
+    input.step = 'any';
+    const tick = (now) => {
+      const dt = Math.min(0.032, last ? (now - last) / 1000 : 0.016);
+      last = now;
+      for (let i = 0; i < 4; i++) { v += (380 * (target - x) - 2 * 0.8 * Math.sqrt(380) * v) * (dt / 4); x += v * (dt / 4); }
+      if (Math.abs(target - x) < span * 0.001 && Math.abs(v) < span * 0.01) { run.end(); input.value = target; return; }
+      input.value = x;
+      run.frame = requestAnimationFrame(tick);
+    };
+    run.frame = requestAnimationFrame(tick);
+  }
+  function slideStop(input) { input.__slide?.end(); }
+
+  /** Light and dark melt into each other. */
+  function melt(change) {
+    if (still() || !document.startViewTransition) { change(); return; }
+    document.startViewTransition(change);
+  }
+
+  return { exits, arrive, list, roll, bump, slide, slideStop, melt };
+})();
+
 (() => {
   const STORAGE_KEY = 'pricepulse_state_v1';
   const PROFILE_KEY = 'pricepulse_active_profile';
-  const APP_VERSION_CODE = 55;
-  const APP_VERSION_NAME = '1.0.54';
+  const APP_VERSION_CODE = 56;
+  const APP_VERSION_NAME = '1.0.55';
   const UPDATE_MANIFEST_URL = 'https://price-tracker-chi-two.vercel.app/version.json';
 
   const DEFAULT_SETTINGS = {
@@ -256,10 +402,16 @@
   }
 
   function showToast(message) {
+    if (!toastEl.classList.contains('hidden')) bumpToast();
     toastEl.textContent = message;
     toastEl.classList.remove('hidden');
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+  }
+
+  /** A toast that is already up gives a small nudge when its text changes. */
+  function bumpToast() {
+    toastEl.animate?.([{ transform: 'translate(-50%, 0) scale(0.94)' }, { transform: 'translate(-50%, 0) scale(1)' }], { duration: 350, easing: 'cubic-bezier(0.42, 1.67, 0.21, 0.9)' });
   }
 
   function showUndoToast(message, undoFn) {
@@ -332,9 +484,9 @@
             <stop offset="100%" stop-color="#10B981" stop-opacity="0.0" />
           </linearGradient>
         </defs>
-        <polygon points="${areaPts}" fill="url(#areaGrad)" />
-        <polyline fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />
-        <circle cx="${last[0]}" cy="${last[1]}" r="4.5" fill="#10B981" stroke="#FFFFFF" stroke-width="2" />
+        <polygon class="chart-area" points="${areaPts}" fill="url(#areaGrad)" />
+        <polyline class="chart-line" pathLength="1" fill="none" stroke="#10B981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${linePts}" />
+        <circle class="chart-dot" cx="${last[0]}" cy="${last[1]}" r="4.5" fill="#10B981" stroke="#FFFFFF" stroke-width="2" />
       </svg>
     `;
   }
@@ -703,9 +855,9 @@
       return max;
     }, 0);
 
-    $('statTracking').textContent = products.length;
-    $('statDrops').textContent = drops;
-    $('statBestDrop').textContent = bestDropPct > 0 ? `↓ ${bestDropPct}%` : '0%';
+    Motion.roll($('statTracking'), products.length);
+    Motion.roll($('statDrops'), drops);
+    Motion.roll($('statBestDrop'), bestDropPct > 0 ? `↓ ${bestDropPct}%` : '0%');
   }
 
   function extractAmazonAsinImage(urlStr) {
@@ -806,8 +958,10 @@
     }
   }
 
+  let shownCards = '';
   function renderWatchlist() {
     renderSummary();
+    const settle = Motion.list(productListEl, '.product-card:not(.motion-ghost)', 'id');
     const mode = state.settings.viewMode || 'list';
     productListEl.className = `product-list view-${mode}`;
 
@@ -855,10 +1009,12 @@
           <button class="btn btn-primary" onclick="document.getElementById('openAddSheetBtn').click()">+ Track a Product</button>
         </div>
       `;
+      shownCards = '';
+      settle();
       return;
     }
 
-    productListEl.innerHTML = filtered
+    const cards = filtered
       .map((p, idx) => {
         const hasPrice = p.currentPrice > 0;
         const diff = hasPrice && p.originalPrice > 0 ? p.currentPrice - p.originalPrice : 0;
@@ -924,6 +1080,13 @@
         `;
       })
       .join('');
+    // nothing changed: keep the cards (and whatever they are doing) instead of building them again
+    if (cards === shownCards) {
+      settle();
+      return;
+    }
+    shownCards = cards;
+    productListEl.innerHTML = cards;
 
     productListEl.querySelectorAll('.card-remove-btn').forEach((btn) => {
       btn.addEventListener('click', (e) => {
@@ -986,12 +1149,15 @@
         }
       });
     });
+    settle();
   }
 
   function renderAlerts() {
     const unreadCount = state.alerts.filter((a) => a.unread).length;
     const badge = $('navAlertBadge');
+    const settle = Motion.list(alertListEl, '.alert-card:not(.motion-ghost)', 'alertId');
     if (unreadCount > 0) {
+      if (badge.textContent !== String(unreadCount)) Motion.bump(badge, 0, 0.5);
       badge.textContent = unreadCount;
       badge.classList.remove('hidden');
     } else {
@@ -1005,6 +1171,7 @@
           <p>When a tracked product drops in price, you'll see it here and receive a push notification.</p>
         </div>
       `;
+      settle();
       return;
     }
 
@@ -1036,6 +1203,7 @@
         }
       });
     });
+    settle();
   }
 
   function escapeHtml(str) {
@@ -1055,6 +1223,7 @@
     }
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${activeTab}`));
     document.querySelectorAll('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.tab === activeTab));
+    Motion.arrive($(`view-${activeTab}`));
   }
 
   // Smart Helpers: Auto-Tagging, Duplicate Guard, Deal Signal & Offer Calculator
@@ -1253,6 +1422,7 @@
   let activeChartRange = '1M';
   let tagTargetProductId = null;
 
+  let shownChart = '';
   function renderDetailChartForRange(p, range) {
     activeChartRange = range || '1M';
     const now = Date.now();
@@ -1266,7 +1436,9 @@
     $('detailChartStats').textContent = prices.length
       ? `Low: ${formatMoney(Math.min(...prices))} • High: ${formatMoney(Math.max(...prices))}`
       : 'Waiting for price data';
-    $('detailChartWrap').innerHTML = buildDetailChartSVG(pts);
+    const chart = buildDetailChartSVG(pts);
+    if (chart !== shownChart) $('detailChartWrap').innerHTML = chart; // unchanged: do not draw the line again
+    shownChart = chart;
     document.querySelectorAll('#chartRangeTabs .range-tab').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.range === activeChartRange);
     });
@@ -1335,7 +1507,7 @@
     $('detailUrlLink').textContent = uniqueStores.length > 1
       ? `Open best price on ${p.store} ↗`
       : `Open on ${p.store} ↗`;
-    $('detailCurrentPrice').textContent = p.currentPrice > 0 ? formatMoney(p.currentPrice) : 'Pending';
+    Motion.roll($('detailCurrentPrice'), p.currentPrice > 0 ? formatMoney(p.currentPrice) : 'Pending', p.id);
 
     const hasPrice = p.currentPrice > 0 && p.originalPrice > 0;
     const diff = hasPrice ? p.currentPrice - p.originalPrice : 0;
@@ -1357,7 +1529,7 @@
     if (p.currentPrice > 0 && !allPrices.length) allPrices.push(p.currentPrice);
     $('detailLowest').textContent = allPrices.length ? formatMoney(Math.min(...allPrices)) : '—';
     $('detailHighest').textContent = allPrices.length ? formatMoney(Math.max(...allPrices)) : '—';
-    $('detailChecksCount').textContent = String(p.checkCount || Math.max(1, (p.history || []).length));
+    Motion.roll($('detailChecksCount'), p.checkCount || Math.max(1, (p.history || []).length), p.id);
     $('detailNextCheck').textContent = p.paused ? 'Paused' : formatCountdown(p.nextCheckAt);
     $('detailNoteInput').value = p.note || '';
     $('detailOfferInput').value = p.offerText || '';
@@ -1509,7 +1681,7 @@
       return;
     }
     bar.classList.remove('hidden');
-    countEl.textContent = `${bulkSelectedIds.size} selected`;
+    Motion.roll(countEl, `${bulkSelectedIds.size} selected`);
   }
 
   let editingTagName = null;
@@ -2372,7 +2544,10 @@
     // Detail sheet actions
     $('detailCheckNowBtn').addEventListener('click', () => {
       const p = state.products.find((x) => x.id === selectedProductId);
-      if (p) checkProductPrice(p, false);
+      if (!p) return;
+      const btn = $('detailCheckNowBtn');
+      btn.classList.add('is-busy');
+      Promise.resolve(checkProductPrice(p, false)).finally(() => btn.classList.remove('is-busy'));
     });
 
     $('chartRangeTabs').querySelectorAll('.range-tab').forEach((tab) => {
@@ -2605,7 +2780,7 @@
 
     wireM3Dropdown('themeDropdown', (val) => {
       state.settings.theme = val;
-      applyTheme(val);
+      Motion.melt(() => applyTheme(val));
       saveState();
     });
 
@@ -2770,7 +2945,10 @@
       reader.readAsText(file);
     });
 
-    $('checkUpdateBtn').addEventListener('click', () => checkForAppUpdate(true));
+    $('checkUpdateBtn').addEventListener('click', () => {
+      $('checkUpdateBtn').classList.add('is-busy');
+      checkForAppUpdate(true).finally(() => $('checkUpdateBtn').classList.remove('is-busy'));
+    });
     $('updateLaterBtn').addEventListener('click', () => $('updateSheetBackdrop').classList.add('hidden'));
     $('updateSheetBackdrop').addEventListener('click', (e) => {
       if (e.target === $('updateSheetBackdrop')) $('updateSheetBackdrop').classList.add('hidden');
@@ -2895,7 +3073,7 @@
 
   // M3 Expressive tap press feedback (ensures quick mobile taps visibly morph & spring)
   document.addEventListener('pointerdown', (e) => {
-    const btn = e.target.closest('.btn, .chip, .nav-item, .nav-fab, .icon-btn-sm, .view-btn, .m3-select-btn, .pill-toggle');
+    const btn = e.target.closest('.btn, .chip, .nav-item, .nav-fab, .icon-btn-sm, .view-btn, .m3-select-btn, .pill-toggle, .mini-chip, .paste-btn, .toast-undo-btn, .alert-action-pill, .text-btn, .range-tab, .freq-option, .action-menu-item');
     if (!btn || btn.disabled) return;
     btn.classList.add('is-pressed');
     clearTimeout(btn.__pressTimer);
@@ -2913,6 +3091,8 @@
   mergeBackgroundUpdates();
   renderWatchlist();
   renderAlerts();
+  Motion.exits('.sheet-backdrop, .toast, .bulk-action-bar', 240);
+  Motion.arrive($('view-watchlist'));
   // Phones like OnePlus / Xiaomi / Oppo stop background checks unless battery optimisation is off.
   // Ask once, after the user has something to track.
   setTimeout(() => {

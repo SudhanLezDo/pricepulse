@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pricepulse-v66';
+const CACHE_NAME = 'pricepulse-v67';
 const ASSETS = [
   './',
   './index.html',

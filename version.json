@@ -1,6 +1,6 @@
 {
-  "versionCode": 56,
-  "versionName": "1.0.55",
-  "notes": "Smoother Material 3 Expressive motion: cards, pop-ups, numbers and the price chart now move with real springs.",
+  "versionCode": 57,
+  "versionName": "1.0.56",
+  "notes": "New Accent colour: tap it in Settings for colours, Mono, any colour you like and Vibrancy. Picking one turns Dynamic colour off.",
   "apkUrl": "https://price-tracker-chi-two.vercel.app/PricePulse.apk"
 }
